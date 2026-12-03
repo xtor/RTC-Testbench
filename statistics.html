@@ -1,26 +1,27 @@
 
 
 <!DOCTYPE html>
-<html class="writer-html5" lang="en">
+<html class="writer-html5" lang="en" data-content_root="./">
 <head>
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Statistics &mdash; Linux RealTime Communication Testbench v5.4 documentation</title>
+  <title>Statistics &mdash; Linux RealTime Communication Testbench v5.5 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
+      <link rel="stylesheet" type="text/css" href="_static/custom.css?v=402af3af" />
 
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script data-url_root="./" id="documentation_options" src="_static/documentation_options.js?v=79f57d0a"></script>
-      <script src="_static/doctools.js?v=888ff710"></script>
-      <script src="_static/sphinx_highlight.js?v=4825356b"></script>
+      <script src="_static/documentation_options.js?v=a54d08a5"></script>
+      <script src="_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
     <link rel="index" title="Index" href="genindex.html" />
     <link rel="search" title="Search" href="search.html" />
     <link rel="next" title="Processing Latency" href="processing_latency.html" />
-    <link rel="prev" title="Configuration" href="configuration.html" /> 
+    <link rel="prev" title="NAPI Configuration (napictl)" href="napictl.html" /> 
 </head>
 
 <body class="wy-body-for-nav"> 
@@ -59,6 +60,9 @@
 </ul>
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="configuration.html">Configuration</a></li>
+</ul>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="napictl.html">NAPI Configuration (napictl)</a></li>
 </ul>
 <ul class="current">
 <li class="toctree-l1 current"><a class="current reference internal" href="#">Statistics</a><ul>
@@ -122,15 +126,15 @@
            <div itemprop="articleBody">
              
   <section id="statistics">
-<span id="id1"></span><h1>Statistics<a class="headerlink" href="#statistics" title="Permalink to this heading"></a></h1>
+<span id="id1"></span><h1>Statistics<a class="headerlink" href="#statistics" title="Link to this heading"></a></h1>
 <p>While running the RTC <code class="docutils literal notranslate"><span class="pre">Testbench</span></code> it collects statistics about various aspects including round
 trip and one way times, errors, processing and workload execution. This sections explains what
 statistics are collected and how they can be obtained and visualized.</p>
 <section id="id2">
-<h2>Statistics<a class="headerlink" href="#id2" title="Permalink to this heading"></a></h2>
+<h2>Statistics<a class="headerlink" href="#id2" title="Link to this heading"></a></h2>
 <p>The following table shows all gathered statistics. All statistics are collected per traffic class.</p>
 <table class="docutils align-default" id="id3">
-<caption><span class="caption-text">Statistics</span><a class="headerlink" href="#id3" title="Permalink to this table"></a></caption>
+<caption><span class="caption-text">Statistics</span><a class="headerlink" href="#id3" title="Link to this table"></a></caption>
 <colgroup>
 <col style="width: 33.3%" />
 <col style="width: 66.7%" />
@@ -186,25 +190,37 @@ real time issue (e.g., kernel, driver, hardware, …). Should be zero.</p></td>
 <tr class="row-odd"><td><p>RoundTrip[Min,Max,Av] [us]</p></td>
 <td><p>Round trip delay measures the time from reference to mirror and back. The delay is calculated
 based on software timestamps. Also the mirror sends back the frame not immediately, but
-rather in next cycle. Therefore, the round trip time should be less than 2 * cycle time.</p></td>
+rather in next cycle. Therefore, the round trip time should be less than 2 * cycle time.
+Note: In the JSON/MQTT output the minimum is named <code class="docutils literal notranslate"><span class="pre">RoundTripTimeMin</span></code>.</p></td>
 </tr>
-<tr class="row-even"><td><p>RoundTripOutliers [us]</p></td>
-<td><p>Is increment if a round trip time is greater than 2 * cycle time. This usually indicates some
+<tr class="row-even"><td><p>RoundTripOutliers</p></td>
+<td><p>Is incremented if a round trip time is greater than 2 * cycle time. This usually indicates some
 real time issue (e.g., kernel, driver, hardware, …). Should be zero.</p></td>
 </tr>
 <tr class="row-odd"><td><p>Rx[Min,Max,Av] [us]</p></td>
 <td><p>Latency from NIC hardware to user space based on hardware timestamps.
 See <a class="reference internal" href="processing_latency.html#processinglatency"><span class="std std-ref">Processing Latency</span></a> for detailed information.</p></td>
 </tr>
-<tr class="row-even"><td><p>RxHw2Xdp[Min,Max,Av] [us]</p></td>
-<td><p>Latency from NIC hardware to XDP program based on hardware timestamps.
-See <a class="reference internal" href="processing_latency.html#processinglatency"><span class="std std-ref">Processing Latency</span></a> for detailed information.</p></td>
+<tr class="row-even"><td><p>RxHw2Sw[Min,Max,Av] [us]</p></td>
+<td><p>Latency from NIC hardware to the earliest available software timestamp (the XDP program
+for AF_XDP, or the kernel’s software RX timestamp for AF_PACKET) based on hardware
+timestamps. See <a class="reference internal" href="processing_latency.html#processinglatency"><span class="std std-ref">Processing Latency</span></a> for detailed information.</p></td>
 </tr>
 <tr class="row-odd"><td><p>RxWorkload[Min,Max,Av] [us]</p></td>
-<td><p>Duration of workload execution.</p></td>
+<td><p>Duration of workload execution. Reported if one workload CPU is configured. See
+<a class="reference internal" href="workload.html#workload"><span class="std std-ref">Real Time Compute Workloads</span></a>.</p></td>
 </tr>
-<tr class="row-even"><td><p>RxXdp2App[Min,Max,Av] [us]</p></td>
-<td><p>Latency from XDP program to user space.
+<tr class="row-even"><td><p>RxWorkloadOutliers</p></td>
+<td><p>Is incremented if a workload did not finish before the Tx thread of the traffic class runs.
+Should be zero.</p></td>
+</tr>
+<tr class="row-odd"><td><p>RxWorkload&lt;N&gt;[Min,Max,Av,Outliers]</p></td>
+<td><p>Same as above, but per workload thread <code class="docutils literal notranslate"><span class="pre">N</span></code>. Reported instead of the ones above if multiple
+workload CPUs are configured.</p></td>
+</tr>
+<tr class="row-even"><td><p>RxSw2App[Min,Max,Av] [us]</p></td>
+<td><p>Latency from the earliest available software timestamp (the XDP program for AF_XDP, or
+the kernel’s software RX timestamp for AF_PACKET) to user space.
 See <a class="reference internal" href="processing_latency.html#processinglatency"><span class="std std-ref">Processing Latency</span></a> for detailed information.</p></td>
 </tr>
 <tr class="row-odd"><td><p>Tx[Min,Max,Av] [us]</p></td>
@@ -219,27 +235,30 @@ See <a class="reference internal" href="processing_latency.html#processinglatenc
 </table>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
-<p>Some statistics (e.g., ones based on hardware timestamps) are only available in
-combination with XDP. For detailed information about hardware timestamping,
+<p>Some statistics are only available under certain conditions: The hardware timestamp
+based ones require the <code class="docutils literal notranslate"><span class="pre">RX_TIMESTAMP</span></code> and/or <code class="docutils literal notranslate"><span class="pre">TX_TIMESTAMP</span></code> build options, are
+limited to the traffic classes TsnHigh, TsnLow, Rtc, Rta and GenericL2 and work with
+both <code class="docutils literal notranslate"><span class="pre">AF_XDP</span></code> and <code class="docutils literal notranslate"><span class="pre">AF_PACKET</span></code>. The workload statistics are only available, if a
+workload is configured. For detailed information about hardware timestamping,
 configuration requirements, and troubleshooting, see <a class="reference internal" href="processing_latency.html#processinglatency"><span class="std std-ref">Processing Latency</span></a>.</p>
 </div>
 </section>
 <section id="file-log">
-<h2>File log<a class="headerlink" href="#file-log" title="Permalink to this heading"></a></h2>
+<h2>File log<a class="headerlink" href="#file-log" title="Link to this heading"></a></h2>
 <p>All statistics are logged once per collection interval into a file log in text form.</p>
 </section>
 <section id="mqtt-grafana">
-<h2>MQTT / Grafana<a class="headerlink" href="#mqtt-grafana" title="Permalink to this heading"></a></h2>
+<h2>MQTT / Grafana<a class="headerlink" href="#mqtt-grafana" title="Link to this heading"></a></h2>
 <p>Furthermore, the statistics can be submitted with MQTT and visualized with Grafana.</p>
 <p>See <a class="reference internal" href="mqtt.html#mqtt"><span class="std std-ref">MQTT and Grafana Integration</span></a> for more information.</p>
 </section>
 <section id="json-udp">
-<h2>JSON/UDP<a class="headerlink" href="#json-udp" title="Permalink to this heading"></a></h2>
+<h2>JSON/UDP<a class="headerlink" href="#json-udp" title="Link to this heading"></a></h2>
 <p>In addition, there is a JSON/UDP logger. This one submits the statistics in JSON representation per
 UDP once per collection interval. This is useful to get the statistics into other tools.</p>
 <p>In order to use the JSON/UDP logging, the following configuration parameters can be used:</p>
 <table class="docutils align-default" id="id4">
-<caption><span class="caption-text">JSON/UDP configuration options</span><a class="headerlink" href="#id4" title="Permalink to this table"></a></caption>
+<caption><span class="caption-text">JSON/UDP configuration options</span><a class="headerlink" href="#id4" title="Link to this table"></a></caption>
 <colgroup>
 <col style="width: 33.3%" />
 <col style="width: 66.7%" />
@@ -273,10 +292,11 @@ UDP once per collection interval. This is useful to get the statistics into othe
 </tr>
 </tbody>
 </table>
-<p>The code base contains a script to collect and print the statistics data. The user has to provide
-the measurement name and the statistics of interest.</p>
+<p>The code base contains a script (<code class="docutils literal notranslate"><span class="pre">scripts/stat.pl</span></code>) to collect and print the statistics data. The
+user has to provide the UDP port (<code class="docutils literal notranslate"><span class="pre">-p</span></code>), the measurement name (<code class="docutils literal notranslate"><span class="pre">-m</span></code>), the traffic class
+(<code class="docutils literal notranslate"><span class="pre">-t</span></code>) and the statistics of interest (<code class="docutils literal notranslate"><span class="pre">-s</span></code>, wildcards are supported).</p>
 <p>Example:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>./scripts/stat.pl<span class="w"> </span>-p<span class="w"> </span><span class="m">8888</span><span class="w"> </span>-m<span class="w"> </span>testbench1<span class="w"> </span>-t<span class="w"> </span>TsnHigh<span class="w"> </span>-s<span class="w"> </span>FramesSent<span class="w"> </span>-s<span class="w"> </span>FramesReceived<span class="w"> </span>-s<span class="w"> </span>Workload*
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>./scripts/stat.pl<span class="w"> </span>-p<span class="w"> </span><span class="m">8888</span><span class="w"> </span>-m<span class="w"> </span>testbench1<span class="w"> </span>-t<span class="w"> </span>TsnHigh<span class="w"> </span>-s<span class="w"> </span>FramesSent<span class="w"> </span>-s<span class="w"> </span>FramesReceived<span class="w"> </span>-s<span class="w"> </span>RxWorkload*
 Measurement:<span class="w"> </span>testbench1<span class="w"> </span>--<span class="w"> </span>TC:<span class="w"> </span>TsnHigh
 <span class="w">  </span>FramesReceived:<span class="w"> </span><span class="m">0</span>
 <span class="w">  </span>FramesSent:<span class="w"> </span><span class="m">24016</span>
@@ -292,7 +312,7 @@ Measurement:<span class="w"> </span>testbench1<span class="w"> </span>--<span cl
            </div>
           </div>
           <footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
-        <a href="configuration.html" class="btn btn-neutral float-left" title="Configuration" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
+        <a href="napictl.html" class="btn btn-neutral float-left" title="NAPI Configuration (napictl)" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
         <a href="processing_latency.html" class="btn btn-neutral float-right" title="Processing Latency" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
     </div>
 

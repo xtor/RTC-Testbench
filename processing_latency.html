@@ -1,21 +1,22 @@
 
 
 <!DOCTYPE html>
-<html class="writer-html5" lang="en">
+<html class="writer-html5" lang="en" data-content_root="./">
 <head>
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Processing Latency &mdash; Linux RealTime Communication Testbench v5.4 documentation</title>
+  <title>Processing Latency &mdash; Linux RealTime Communication Testbench v5.5 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
+      <link rel="stylesheet" type="text/css" href="_static/custom.css?v=402af3af" />
 
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script data-url_root="./" id="documentation_options" src="_static/documentation_options.js?v=79f57d0a"></script>
-      <script src="_static/doctools.js?v=888ff710"></script>
-      <script src="_static/sphinx_highlight.js?v=4825356b"></script>
+      <script src="_static/documentation_options.js?v=a54d08a5"></script>
+      <script src="_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
     <link rel="index" title="Index" href="genindex.html" />
     <link rel="search" title="Search" href="search.html" />
@@ -59,6 +60,9 @@
 </ul>
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="configuration.html">Configuration</a></li>
+</ul>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="napictl.html">NAPI Configuration (napictl)</a></li>
 </ul>
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="statistics.html">Statistics</a></li>
@@ -128,18 +132,19 @@
            <div itemprop="articleBody">
              
   <section id="processing-latency">
-<span id="processinglatency"></span><h1>Processing Latency<a class="headerlink" href="#processing-latency" title="Permalink to this heading"></a></h1>
+<span id="processinglatency"></span><h1>Processing Latency<a class="headerlink" href="#processing-latency" title="Link to this heading"></a></h1>
 <p>Processing latency metrics quantify how long the Mirror DUT takes to process a full cycle
 of packets. It is measured from the hardware RX timestamp of the first packet in the cycle
 to the hardware TX timestamp of the response packet(s). These measurements work only in
-Mirror mode and only when AF_XDP and hardware timestamping are enabled.</p>
+Mirror mode, with either AF_XDP or AF_PACKET, when both RX and TX hardware timestamping
+are enabled.</p>
 <p>These metrics allow evaluating Mirror-side timing behavior for both:</p>
 <ul class="simple">
 <li><p>Pure forwarding scenarios (no workload)</p></li>
 <li><p>Sense-compute-actuate scenarios (once-per-cycle workload execution)</p></li>
 </ul>
 <section id="timestamp-flow">
-<h2>Timestamp Flow<a class="headerlink" href="#timestamp-flow" title="Permalink to this heading"></a></h2>
+<h2>Timestamp Flow<a class="headerlink" href="#timestamp-flow" title="Link to this heading"></a></h2>
 <p>The following diagram shows where timestamps are captured and what the processing
 latency metrics measure:</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>RX Path                     Processing                   TX Path
@@ -158,12 +163,20 @@ latency metrics measure:</p>
          [Pkt 1 RX] ◄────────── ProcBatch ──────────► [Pkt N TX]
 </pre></div>
 </div>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>The diagram above shows the AF_XDP case, where the “XDP” stage is a program running on
+the NIC driver’s RX path. Over AF_PACKET, there is no XDP program; the same intermediate
+software timestamp (RX SW TS) is instead captured by the kernel’s generic RX timestamping
+(<code class="docutils literal notranslate"><span class="pre">SOF_TIMESTAMPING_RX_SOFTWARE</span></code>). The rest of the flow, and all metrics below, are
+identical for both transports.</p>
+</div>
 </section>
 <section id="timestamp-details">
-<h2>Timestamp Details<a class="headerlink" href="#timestamp-details" title="Permalink to this heading"></a></h2>
+<h2>Timestamp Details<a class="headerlink" href="#timestamp-details" title="Link to this heading"></a></h2>
 <p>The table below provides precise details for each timestamp capture point:</p>
 <table class="docutils align-default" id="id1">
-<caption><span class="caption-text">Timestamp Capture Points</span><a class="headerlink" href="#id1" title="Permalink to this table"></a></caption>
+<caption><span class="caption-text">Timestamp Capture Points</span><a class="headerlink" href="#id1" title="Link to this table"></a></caption>
 <colgroup>
 <col style="width: 12.0%" />
 <col style="width: 18.0%" />
@@ -184,9 +197,9 @@ latency metrics measure:</p>
 <td><p>HW timestamp at NIC</p></td>
 </tr>
 <tr class="row-odd"><td><p><strong>RX SW TS</strong></p></td>
-<td><p>XDP Hook</p></td>
+<td><p>XDP hook / kernel RX</p></td>
 <td><p>After DMA completion</p></td>
-<td><p>XDP program timestamp</p></td>
+<td><p>XDP program, or RX_SOFTWARE flag</p></td>
 </tr>
 <tr class="row-even"><td><p><strong>RX App TS</strong></p></td>
 <td><p>Userspace</p></td>
@@ -206,27 +219,32 @@ latency metrics measure:</p>
 </tbody>
 </table>
 <p><strong>RX HW TS:</strong> Exact hardware capture point varies by NIC (MAC layer, PHY, or DMA descriptor write).</p>
-<p><strong>RX SW TS:</strong> Timestamp is taken when the XDP program executes after the NIC DMA completes.</p>
+<p><strong>RX SW TS:</strong> For AF_XDP, taken when the XDP program executes after the NIC DMA completes. For
+AF_PACKET, this is the kernel’s software RX timestamp (<code class="docutils literal notranslate"><span class="pre">SOF_TIMESTAMPING_RX_SOFTWARE</span></code>),
+captured at the ingress of the network stack, before the frame is dispatched to any socket.</p>
 <p><strong>RX App TS:</strong> Timestamp is captured at stat_frame_received(), after userspace dequeues the packet.</p>
 <p><strong>TX SW TS:</strong> Timestamp represents the moment the TX descriptors are submitted to the TX ring.</p>
 <p><strong>TX HW TS:</strong> Exact capture point varies by NIC (MAC egress, PHY, or descriptor completion).</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
-<p>On the RX path, an intermediate software timestamp (RX SW TS) is available because,
-in AF_XDP mode, all packets are processed by the XDP program before they are
-delivered to userspace.</p>
-<p>On the TX path there is no equivalent midpoint timestamp: with AF_XDP, packets are
-transmitted directly from userspace via the TX ring, so only the userspace
-submission timestamp (TX SW TS) and the NIC hardware transmit timestamp (TX HW TS)
-are available.</p>
+<p>On the RX path, an intermediate software timestamp (RX SW TS) is available for both
+transports: for AF_XDP because all packets are processed by the XDP program before
+they are delivered to userspace, and for AF_PACKET because the kernel timestamps every
+frame at the ingress of the network stack, before it is dispatched to any socket.</p>
+<p>On the TX path there is no equivalent midpoint timestamp for either transport: with
+AF_XDP, packets are transmitted directly from userspace via the TX ring; with AF_PACKET,
+only the userspace submission timestamp (TX SW TS) and the NIC hardware transmit
+timestamp (TX HW TS) are requested, even though the kernel could in principle also
+supply a software TX timestamp (<code class="docutils literal notranslate"><span class="pre">SOF_TIMESTAMPING_TX_SOFTWARE</span></code>). This is a deliberate
+choice to keep both transports’ Tx latency model identical.</p>
 </div>
 </section>
 <section id="processing-latency-metrics">
-<h2>Processing Latency Metrics<a class="headerlink" href="#processing-latency-metrics" title="Permalink to this heading"></a></h2>
-<p>The following metrics are available in Mirror mode with AF_XDP when both RX and TX
+<h2>Processing Latency Metrics<a class="headerlink" href="#processing-latency-metrics" title="Link to this heading"></a></h2>
+<p>The following metrics are available in Mirror mode with AF_XDP or AF_PACKET when both RX and TX
 hardware timestamping are enabled:</p>
 <table class="docutils align-default" id="id2">
-<caption><span class="caption-text">Primary Processing Latency Metrics</span><a class="headerlink" href="#id2" title="Permalink to this table"></a></caption>
+<caption><span class="caption-text">Primary Processing Latency Metrics</span><a class="headerlink" href="#id2" title="Link to this table"></a></caption>
 <colgroup>
 <col style="width: 20.0%" />
 <col style="width: 30.0%" />
@@ -266,13 +284,14 @@ time matters.</p>
 </div>
 </section>
 <section id="configuration">
-<h2>Configuration<a class="headerlink" href="#configuration" title="Permalink to this heading"></a></h2>
+<h2>Configuration<a class="headerlink" href="#configuration" title="Link to this heading"></a></h2>
 <section id="dependencies">
-<h3>Dependencies<a class="headerlink" href="#dependencies" title="Permalink to this heading"></a></h3>
-<p>Processing latency metrics require both RX and TX hardware timestamp support.
-The following table summarizes all dependencies:</p>
+<h3>Dependencies<a class="headerlink" href="#dependencies" title="Link to this heading"></a></h3>
+<p>Processing latency metrics require both RX and TX hardware timestamp support. Requirements
+differ depending on the transport used for the traffic class.</p>
+<p><strong>AF_XDP</strong> (<code class="docutils literal notranslate"><span class="pre">&lt;Class&gt;SocketType:</span> <span class="pre">AF_XDP</span></code>):</p>
 <table class="docutils align-default" id="id3">
-<caption><span class="caption-text">Hardware Timestamp Dependencies</span><a class="headerlink" href="#id3" title="Permalink to this table"></a></caption>
+<caption><span class="caption-text">AF_XDP Hardware Timestamp Dependencies</span><a class="headerlink" href="#id3" title="Link to this table"></a></caption>
 <colgroup>
 <col style="width: 27.3%" />
 <col style="width: 36.4%" />
@@ -309,16 +328,25 @@ The following table summarizes all dependencies:</p>
 timestamping capabilities first became available in the kernel. Real support
 depends on NIC driver implementation.</p>
 </div>
+<p><strong>AF_PACKET</strong> (<code class="docutils literal notranslate"><span class="pre">&lt;Class&gt;SocketType:</span> <span class="pre">AF_PACKET</span></code>):</p>
+<p>Needs only a NIC driver supporting <code class="docutils literal notranslate"><span class="pre">SIOCSHWTSTAMP</span></code> and <code class="docutils literal notranslate"><span class="pre">SO_TIMESTAMPING</span></code>; no particular
+libbpf/libxdp version is required, since this path uses plain socket APIs instead of AF_XDP
+metadata. Check driver support with <code class="docutils literal notranslate"><span class="pre">ethtool</span> <span class="pre">-T</span> <span class="pre">&lt;interface&gt;</span></code>.</p>
 </section>
 <section id="build-configuration">
-<h3>Build Configuration<a class="headerlink" href="#build-configuration" title="Permalink to this heading"></a></h3>
+<h3>Build Configuration<a class="headerlink" href="#build-configuration" title="Link to this heading"></a></h3>
 <p>To enable processing latency metrics, build with both RX and TX timestamp support:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>cmake<span class="w"> </span>-DCMAKE_BUILD_TYPE<span class="o">=</span>Release<span class="w"> </span>-DRX_TIMESTAMP<span class="o">=</span>TRUE<span class="w"> </span>-DTX_TIMESTAMP<span class="o">=</span>TRUE<span class="w"> </span>..
 </pre></div>
 </div>
 <p>Enable TX hardware timestamping for your traffic class in the YAML configuration.
-For example, to enable it for TsnHigh:</p>
-<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">TsnHighXdpEnabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+For example, to enable it for TsnHigh over AF_XDP:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">TsnHighSocketType</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">AF_XDP</span>
+<span class="nt">TsnHighTxTimeStampEnabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+</pre></div>
+</div>
+<p>Or over AF_PACKET (no libxdp/libbpf version requirements, see Dependencies above):</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">TsnHighSocketType</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">AF_PACKET</span>
 <span class="nt">TsnHighTxTimeStampEnabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
 </pre></div>
 </div>
@@ -331,7 +359,7 @@ to verify hardware timestamping capabilities.</p>
 </section>
 </section>
 <section id="example-output">
-<h2>Example Output<a class="headerlink" href="#example-output" title="Permalink to this heading"></a></h2>
+<h2>Example Output<a class="headerlink" href="#example-output" title="Link to this heading"></a></h2>
 <p>Example Mirror-mode log output with processing latency metrics (3 TsnHigh packets
 per cycle):</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span># Processing Latency Metrics
@@ -348,12 +376,12 @@ TsnHighProcBatchOutliers=739
 </div>
 </section>
 <section id="additional-monitoring-points">
-<h2>Additional Monitoring Points<a class="headerlink" href="#additional-monitoring-points" title="Permalink to this heading"></a></h2>
+<h2>Additional Monitoring Points<a class="headerlink" href="#additional-monitoring-points" title="Link to this heading"></a></h2>
 <p>For advanced debugging and system optimization, additional timestamp metrics are
 available. These metrics are derived from the timestamp capture points detailed in
 the Timestamp Details table above:</p>
 <table class="docutils align-default" id="id4">
-<caption><span class="caption-text">Debugging and Optimization Metrics</span><a class="headerlink" href="#id4" title="Permalink to this table"></a></caption>
+<caption><span class="caption-text">Debugging and Optimization Metrics</span><a class="headerlink" href="#id4" title="Link to this table"></a></caption>
 <colgroup>
 <col style="width: 25.7%" />
 <col style="width: 31.4%" />
@@ -370,13 +398,13 @@ the Timestamp Details table above:</p>
 <td><p>RX App TS - RX HW TS</p></td>
 <td><p>Total RX path latency</p></td>
 </tr>
-<tr class="row-odd"><td><p><strong>RxHw2Xdp</strong></p></td>
+<tr class="row-odd"><td><p><strong>RxHw2Sw</strong></p></td>
 <td><p>RX SW TS - RX HW TS</p></td>
-<td><p>NIC HW to XDP hook latency</p></td>
+<td><p>NIC HW to earliest SW timestamp latency</p></td>
 </tr>
-<tr class="row-even"><td><p><strong>RxXdp2App</strong></p></td>
+<tr class="row-even"><td><p><strong>RxSw2App</strong></p></td>
 <td><p>RX App TS - RX SW TS</p></td>
-<td><p>XDP hook to userspace latency</p></td>
+<td><p>Earliest SW timestamp to userspace latency</p></td>
 </tr>
 <tr class="row-odd"><td><p><strong>Tx</strong></p></td>
 <td><p>TX HW TS - TX SW TS</p></td>
@@ -392,13 +420,16 @@ the Timestamp Details table above:</p>
 Measures total receive-path latency from NIC hardware timestamp to the userspace
 timestamp captured when the application processes the received frame.
 Useful for assessing overall RX path performance.</p>
-<p><strong>RxHw2Xdp:</strong>
+<p><strong>RxHw2Sw:</strong>
 Measures latency from where the NIC records the hardware timestamp
-(MAC / PHY / DMA write depending on NIC implementation) to execution of the XDP program.
+(MAC / PHY / DMA write depending on NIC implementation) to the earliest available software
+timestamp: execution of the XDP program for AF_XDP, or the kernel’s
+<code class="docutils literal notranslate"><span class="pre">SOF_TIMESTAMPING_RX_SOFTWARE</span></code> timestamp for AF_PACKET.
 Useful for debugging NIC to kernel boundary delays.</p>
-<p><strong>RxXdp2App:</strong>
-Measures latency between the XDP program and the application’s receive handler.
-Includes XSK ring polling and packet extraction.
+<p><strong>RxSw2App:</strong>
+Measures latency between that earliest software timestamp and the application’s receive
+handler. Includes XSK ring polling and packet extraction for AF_XDP, or <code class="docutils literal notranslate"><span class="pre">recvmmsg()</span></code>
+processing for AF_PACKET.
 Useful for debugging kernel to userspace delays.</p>
 <p><strong>Tx:</strong>
 Measures latency from software submission to the TX ring to when the NIC hardware

@@ -1,21 +1,22 @@
 
 
 <!DOCTYPE html>
-<html class="writer-html5" lang="en">
+<html class="writer-html5" lang="en" data-content_root="./">
 <head>
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Test runs &mdash; Linux RealTime Communication Testbench v5.4 documentation</title>
+  <title>Test runs &mdash; Linux RealTime Communication Testbench v5.5 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
+      <link rel="stylesheet" type="text/css" href="_static/custom.css?v=402af3af" />
 
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script data-url_root="./" id="documentation_options" src="_static/documentation_options.js?v=79f57d0a"></script>
-      <script src="_static/doctools.js?v=888ff710"></script>
-      <script src="_static/sphinx_highlight.js?v=4825356b"></script>
+      <script src="_static/documentation_options.js?v=a54d08a5"></script>
+      <script src="_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
     <link rel="index" title="Index" href="genindex.html" />
     <link rel="search" title="Search" href="search.html" />
@@ -61,6 +62,9 @@
 <li class="toctree-l1"><a class="reference internal" href="configuration.html">Configuration</a></li>
 </ul>
 <ul>
+<li class="toctree-l1"><a class="reference internal" href="napictl.html">NAPI Configuration (napictl)</a></li>
+</ul>
+<ul>
 <li class="toctree-l1"><a class="reference internal" href="statistics.html">Statistics</a></li>
 </ul>
 <ul>
@@ -86,7 +90,9 @@
 <li class="toctree-l3"><a class="reference internal" href="#profinet-rt">PROFINET RT</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#netload">Netload</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#busypolling">Busypolling</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#ethercat">EtherCAT</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#working-clock">Working Clock</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#further-test-scenarios">Further Test Scenarios</a></li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="#tested-hardware">Tested Hardware</a></li>
@@ -132,9 +138,9 @@
            <div itemprop="articleBody">
              
   <section id="test-runs">
-<h1>Test runs<a class="headerlink" href="#test-runs" title="Permalink to this heading"></a></h1>
+<h1>Test runs<a class="headerlink" href="#test-runs" title="Link to this heading"></a></h1>
 <section id="execution-of-test-runs">
-<h2>Execution of test runs<a class="headerlink" href="#execution-of-test-runs" title="Permalink to this heading"></a></h2>
+<h2>Execution of test runs<a class="headerlink" href="#execution-of-test-runs" title="Link to this heading"></a></h2>
 <p>PROFINET follows a deadline model. Therefore, the <code class="docutils literal notranslate"><span class="pre">reference</span></code> application constantly measures the
 round trip times of PROFINET frames. This is performed for each traffic class. The minimum, average
 and maximum is calculated. The transmission and reception timestamps are taken directly in the
@@ -152,8 +158,8 @@ configured. Furthermore, PTP has to be used.</p>
 <ol class="arabic simple">
 <li><p>PTP Synchronization</p></li>
 </ol>
-<div class="literal-block-wrapper docutils container" id="id1">
-<div class="code-block-caption"><span class="caption-text">Start PTP on both machines</span><a class="headerlink" href="#id1" title="Permalink to this code"></a></div>
+<div class="literal-block-wrapper docutils container" id="id2">
+<div class="code-block-caption"><span class="caption-text">Start PTP on both machines</span><a class="headerlink" href="#id2" title="Link to this code"></a></div>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>host1:<span class="w"> </span><span class="nb">cd</span><span class="w"> </span>tests/profinet
 host1:<span class="w"> </span>../../scripts/ptp.sh<span class="w"> </span>enp3s0<span class="w"> </span><span class="c1"># Requires /etc/gPTP.cfg from linuxptp</span>
 host1:<span class="w"> </span>journalctl<span class="w"> </span>-f<span class="w">               </span><span class="c1"># Verify that PTP is running and stable</span>
@@ -168,8 +174,8 @@ host2:<span class="w"> </span>journalctl<span class="w"> </span>-f<span class="w
 <ol class="arabic simple" start="2">
 <li><p>Traffic flow configurations</p></li>
 </ol>
-<div class="literal-block-wrapper docutils container" id="id2">
-<div class="code-block-caption"><span class="caption-text">Configure traffic flow for network interface on both machines</span><a class="headerlink" href="#id2" title="Permalink to this code"></a></div>
+<div class="literal-block-wrapper docutils container" id="id3">
+<div class="code-block-caption"><span class="caption-text">Configure traffic flow for network interface on both machines</span><a class="headerlink" href="#id3" title="Link to this code"></a></div>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>host1:<span class="w"> </span><span class="nb">cd</span><span class="w"> </span>tests/profinet
 host1:<span class="w"> </span>./flow.sh<span class="w"> </span>enp3s0
 host1:<span class="w"> </span>journalctl<span class="w"> </span>-f<span class="w">               </span><span class="c1"># Verify that PTP is running and stable</span>
@@ -184,8 +190,8 @@ host2:<span class="w"> </span>journalctl<span class="w"> </span>-f<span class="w
 <ol class="arabic simple" start="3">
 <li><p>Mirror</p></li>
 </ol>
-<div class="literal-block-wrapper docutils container" id="id3">
-<div class="code-block-caption"><span class="caption-text">Start mirror application on second device</span><a class="headerlink" href="#id3" title="Permalink to this code"></a></div>
+<div class="literal-block-wrapper docutils container" id="id4">
+<div class="code-block-caption"><span class="caption-text">Start mirror application on second device</span><a class="headerlink" href="#id4" title="Link to this code"></a></div>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>host2:<span class="w"> </span><span class="nb">cd</span><span class="w"> </span>tests/profinet
 host2:<span class="w"> </span>cp<span class="w"> </span>../../build/xdp_kern_*.o<span class="w"> </span>.
 host2:<span class="w"> </span>../../build/mirror<span class="w"> </span>-c<span class="w"> </span>mirror.yaml
@@ -196,8 +202,8 @@ host2:<span class="w"> </span>tail<span class="w"> </span>-f<span class="w"> </s
 <ol class="arabic simple" start="4">
 <li><p>Reference</p></li>
 </ol>
-<div class="literal-block-wrapper docutils container" id="id4">
-<div class="code-block-caption"><span class="caption-text">Start reference application on first device</span><a class="headerlink" href="#id4" title="Permalink to this code"></a></div>
+<div class="literal-block-wrapper docutils container" id="id5">
+<div class="code-block-caption"><span class="caption-text">Start reference application on first device</span><a class="headerlink" href="#id5" title="Link to this code"></a></div>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>host1:<span class="w"> </span><span class="nb">cd</span><span class="w"> </span>tests/profinet
 host1:<span class="w"> </span>cp<span class="w"> </span>../../build/xdp_kern_*.o<span class="w"> </span>.
 host1:<span class="w"> </span>../../build/reference<span class="w"> </span>-c<span class="w"> </span>reference.yaml
@@ -205,20 +211,25 @@ host1:<span class="w"> </span>tail<span class="w"> </span>-f<span class="w"> </s
 </pre></div>
 </div>
 </div>
+<p>Copying the XDP programs (<code class="docutils literal notranslate"><span class="pre">xdp_kern_*.o</span></code>) into the test directory is only required when running
+the applications from the build directory. After <code class="docutils literal notranslate"><span class="pre">make</span> <span class="pre">install</span></code> the applications fall back to
+the installed eBPF directory. Most test directories also provide <code class="docutils literal notranslate"><span class="pre">ref.sh</span></code> and <code class="docutils literal notranslate"><span class="pre">mirror.sh</span></code>
+wrapper scripts which perform all four steps at once. Note that these scripts contain hard coded
+network interface names, which have to be adjusted.</p>
 <p>The <code class="docutils literal notranslate"><span class="pre">reference</span></code> and <code class="docutils literal notranslate"><span class="pre">mirror</span></code> applications can be stopped with Ctrl-C and started again e.g. for
 testing changes in the YAML configurations. However, the <code class="docutils literal notranslate"><span class="pre">mirror</span></code> has to be always started before
 the <code class="docutils literal notranslate"><span class="pre">reference</span></code>. This is due to the internal sequence counting mechanism.</p>
 <p>For use of the integrated TSN NICs on Intel Elkhart Lake a different configuration is required:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>host1:<span class="w"> </span><span class="nb">cd</span><span class="w"> </span>tests/multi_middleware/stmmac/xdp
-host1:<span class="w"> </span>./mirror.sh
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>host2:<span class="w"> </span><span class="nb">cd</span><span class="w"> </span>tests/multi_middleware/stmmac/xdp
+host2:<span class="w"> </span>./mirror.sh
 
-host2:<span class="w"> </span><span class="nb">cd</span><span class="w"> </span>tests/multi_middleware/stmmac/xdp
-host2:<span class="w"> </span>./ref.sh
+host1:<span class="w"> </span><span class="nb">cd</span><span class="w"> </span>tests/multi_middleware/stmmac/xdp
+host1:<span class="w"> </span>./ref.sh
 </pre></div>
 </div>
 </section>
 <section id="interpretation-of-results">
-<h2>Interpretation of results<a class="headerlink" href="#interpretation-of-results" title="Permalink to this heading"></a></h2>
+<h2>Interpretation of results<a class="headerlink" href="#interpretation-of-results" title="Link to this heading"></a></h2>
 <p>The following demonstrates an example test scenario performed on Intel Comet Lake CPU(s) equipped
 with Intel i225 NIC(s). All scripts and configuration are located in <code class="docutils literal notranslate"><span class="pre">tests/ptm</span></code>.</p>
 <ul class="simple">
@@ -265,24 +276,26 @@ frames have been transmitted, received and checked. Not a single one missed its 
 damaged in any way.</p>
 <p>The following image shows how the expected round-trip time is calculated according to the parameters
 shown above:</p>
-<a class="reference internal image-reference" href="_images/rtc_testbench_timing_1ms_en.png"><img alt="Linux RealTime Communication Testbench scheduling 1ms" src="_images/rtc_testbench_timing_1ms_en.png" style="width: 600px;" /></a>
+<a class="reference internal image-reference" href="_images/rtc_testbench_timing_1ms_en.png"><img alt="Linux RealTime Communication Testbench scheduling 1ms" src="_images/rtc_testbench_timing_1ms_en.png" width="600" />
+</a>
 <p>Furthermore, the Linux RealTime Communication <code class="docutils literal notranslate"><span class="pre">Testbench</span></code> can also be utilized to check the
 Ethernet behavior on the wire. Therefore, special hardware equipment such as a TSN-Monitor from
 Fraunhofer or a Profishark 1G+ network TAP is required. The image below shows a burst of real time
 traffic:</p>
-<a class="reference internal image-reference" href="_images/ipg_256x128bytes.png"><img alt="Linux RealTime Communication Testbench burst" src="_images/ipg_256x128bytes.png" style="width: 600px;" /></a>
+<a class="reference internal image-reference" href="_images/ipg_256x128bytes.png"><img alt="Linux RealTime Communication Testbench burst" src="_images/ipg_256x128bytes.png" width="600" />
+</a>
 </section>
 <section id="predefined-test-scenarios">
-<h2>Predefined Test Scenarios<a class="headerlink" href="#predefined-test-scenarios" title="Permalink to this heading"></a></h2>
+<h2>Predefined Test Scenarios<a class="headerlink" href="#predefined-test-scenarios" title="Link to this heading"></a></h2>
 <section id="multi-middleware">
-<h3>Multi Middleware<a class="headerlink" href="#multi-middleware" title="Permalink to this heading"></a></h3>
+<h3>Multi Middleware<a class="headerlink" href="#multi-middleware" title="Link to this heading"></a></h3>
 <p>The Linux RealTime Communication <code class="docutils literal notranslate"><span class="pre">Testbench</span></code> is able to simulate different Middlewares such as
 OPC/UA PubSub or PROFINET. The multi middleware scenario is useful for analyzing whether it is
 possible to execute multiple time aware applications at the same time using the same network
 interface on real time Linux.</p>
 <p>The first defined scenario is the following:</p>
-<table class="docutils align-default" id="id5">
-<caption><span class="caption-text">Basic Multi Middleware Test using AF_XDP sockets</span><a class="headerlink" href="#id5" title="Permalink to this table"></a></caption>
+<table class="docutils align-default" id="id6">
+<caption><span class="caption-text">Basic Multi Middleware Test using AF_XDP sockets</span><a class="headerlink" href="#id6" title="Link to this table"></a></caption>
 <colgroup>
 <col style="width: 30.4%" />
 <col style="width: 30.4%" />
@@ -332,8 +345,8 @@ interface on real time Linux.</p>
 </tbody>
 </table>
 <p>The second one is:</p>
-<table class="docutils align-default" id="id6">
-<caption><span class="caption-text">Basic Multi Middleware Test using AF_PACKET sockets</span><a class="headerlink" href="#id6" title="Permalink to this table"></a></caption>
+<table class="docutils align-default" id="id7">
+<caption><span class="caption-text">Basic Multi Middleware Test using AF_PACKET sockets</span><a class="headerlink" href="#id7" title="Link to this table"></a></caption>
 <colgroup>
 <col style="width: 30.4%" />
 <col style="width: 30.4%" />
@@ -382,19 +395,20 @@ interface on real time Linux.</p>
 </tr>
 </tbody>
 </table>
-<p>All required configuration files and scripts are located in <code class="docutils literal notranslate"><span class="pre">tests/multi_middlware/</span></code>.</p>
-<p>Hardware: Intel Elkhart Lake with stmmac</p>
+<p>All required configuration files and scripts are located in <code class="docutils literal notranslate"><span class="pre">tests/multi_middleware/</span></code>. There
+are variants for <code class="docutils literal notranslate"><span class="pre">stmmac</span></code> and <code class="docutils literal notranslate"><span class="pre">i226</span></code> each using either <code class="docutils literal notranslate"><span class="pre">xdp</span></code> or <code class="docutils literal notranslate"><span class="pre">packet</span></code> sockets.</p>
+<p>Hardware: Intel Elkhart Lake with stmmac or Intel CPU with Intel i226</p>
 </section>
 <section id="precision-time-measurement">
-<h3>Precision Time Measurement<a class="headerlink" href="#precision-time-measurement" title="Permalink to this heading"></a></h3>
+<h3>Precision Time Measurement<a class="headerlink" href="#precision-time-measurement" title="Link to this heading"></a></h3>
 <p>Precision Time Measurement enables precise coordination of events across multiple components with
 independent local time clocks. Some network cards such as the Intel i225 as well as Intel CPUs
 support this feature. It can be used to increase the precision of <code class="docutils literal notranslate"><span class="pre">phc2sys</span></code>. Especially under
 heavy system and PCIe load the usage of PTM increases the synchronization precision significantly.</p>
 <p>The following test scenario is designed to create network and PCIe load and to test influence of PTM
 for the precision of <code class="docutils literal notranslate"><span class="pre">phc2sys</span></code>.</p>
-<table class="docutils align-default" id="id7">
-<caption><span class="caption-text">Precision Time Measurement influence Test</span><a class="headerlink" href="#id7" title="Permalink to this table"></a></caption>
+<table class="docutils align-default" id="id8">
+<caption><span class="caption-text">Precision Time Measurement influence Test</span><a class="headerlink" href="#id8" title="Link to this table"></a></caption>
 <colgroup>
 <col style="width: 26.9%" />
 <col style="width: 26.9%" />
@@ -447,11 +461,11 @@ for the precision of <code class="docutils literal notranslate"><span class="pre
 <p>Hardware: Intel CPU with Intel i225/i226</p>
 </section>
 <section id="profinet-tsn">
-<h3>PROFINET TSN<a class="headerlink" href="#profinet-tsn" title="Permalink to this heading"></a></h3>
+<h3>PROFINET TSN<a class="headerlink" href="#profinet-tsn" title="Link to this heading"></a></h3>
 <p>The following test scenario is designed to simulate PROFINET over TSN. It creates traffic for all
 eight traffic classes ranging from stream TSN to best effort.</p>
-<table class="docutils align-default" id="id8">
-<caption><span class="caption-text">PROFINET over TSN Test</span><a class="headerlink" href="#id8" title="Permalink to this table"></a></caption>
+<table class="docutils align-default" id="id9">
+<caption><span class="caption-text">PROFINET over TSN Test</span><a class="headerlink" href="#id9" title="Link to this table"></a></caption>
 <colgroup>
 <col style="width: 26.9%" />
 <col style="width: 26.9%" />
@@ -509,11 +523,11 @@ scenario which tests standard AF_PACKET sockets instead. It is located in <code 
 <p>Hardware: Intel CPU with Intel i225/i226</p>
 </section>
 <section id="profinet-rt">
-<h3>PROFINET RT<a class="headerlink" href="#profinet-rt" title="Permalink to this heading"></a></h3>
+<h3>PROFINET RT<a class="headerlink" href="#profinet-rt" title="Link to this heading"></a></h3>
 <p>The following test scenario is designed to simulate PROFINET RT. It creates traffic for cyclic and
 acyclic real time traffic as well as best effort.</p>
-<table class="docutils align-default" id="id9">
-<caption><span class="caption-text">PROFINET RT</span><a class="headerlink" href="#id9" title="Permalink to this table"></a></caption>
+<table class="docutils align-default" id="id10">
+<caption><span class="caption-text">PROFINET RT</span><a class="headerlink" href="#id10" title="Link to this table"></a></caption>
 <colgroup>
 <col style="width: 26.9%" />
 <col style="width: 26.9%" />
@@ -566,7 +580,7 @@ acyclic real time traffic as well as best effort.</p>
 <p>Hardware: Intel CPU with Intel i225/i226</p>
 </section>
 <section id="netload">
-<h3>Netload<a class="headerlink" href="#netload" title="Permalink to this heading"></a></h3>
+<h3>Netload<a class="headerlink" href="#netload" title="Link to this heading"></a></h3>
 <p>Deterministic real time Ethernet communication requires guaranteed resources in the bridges as well
 as the end stations for bounded latency frame delivery. Thus, resource protection mechanisms are
 required. Additional not planned network traffic should not lead to any disturbance of the real time
@@ -577,8 +591,8 @@ CPU and memory resources of individual end stations have to be protected in case
 or misconfigured bridges. The following test scenario is designed to test ingress rate limiting
 mechanisms. In contrast to all other test scenarios the netload one ignores receive errors in case
 any traffic has been dropped.</p>
-<table class="docutils align-default" id="id10">
-<caption><span class="caption-text">Netload Test</span><a class="headerlink" href="#id10" title="Permalink to this table"></a></caption>
+<table class="docutils align-default" id="id11">
+<caption><span class="caption-text">Netload Test</span><a class="headerlink" href="#id11" title="Link to this table"></a></caption>
 <colgroup>
 <col style="width: 26.9%" />
 <col style="width: 26.9%" />
@@ -611,7 +625,7 @@ any traffic has been dropped.</p>
 <p>Hardware: Intel CPU with Intel i225/i226</p>
 </section>
 <section id="busypolling">
-<h3>Busypolling<a class="headerlink" href="#busypolling" title="Permalink to this heading"></a></h3>
+<span id="id1"></span><h3>Busypolling<a class="headerlink" href="#busypolling" title="Link to this heading"></a></h3>
 <p>There are applications which do prefer polling instead of interrupt driven network communication in
 order to reduce jitter introduced by hardware and software interrupts. The following test scenario
 is designed to test busy polling with AF_XDP sockets.</p>
@@ -619,8 +633,15 @@ is designed to test busy polling with AF_XDP sockets.</p>
 <p class="admonition-title">Note</p>
 <p>Busy polling on <code class="docutils literal notranslate"><span class="pre">PREEMPT_RT</span></code> only works with Linux kernel &gt;= v6.5.</p>
 </div>
-<table class="docutils align-default" id="id11">
-<caption><span class="caption-text">Busypolling Test</span><a class="headerlink" href="#id11" title="Permalink to this table"></a></caption>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>The per-queue NAPI parameters (<code class="docutils literal notranslate"><span class="pre">defer-hard-irqs</span></code> and <code class="docutils literal notranslate"><span class="pre">gro-flush-timeout</span></code>) required for
+busy polling can be configured with the <code class="docutils literal notranslate"><span class="pre">napictl</span></code> helper. See
+<a class="reference internal" href="napictl.html#napictl"><span class="std std-ref">NAPI Configuration (napictl)</span></a>. The <code class="docutils literal notranslate"><span class="pre">tests/busypolling_napiconf/</span></code> and
+<code class="docutils literal notranslate"><span class="pre">tests/er26/</span></code> scenarios use it.</p>
+</div>
+<table class="docutils align-default" id="id12">
+<caption><span class="caption-text">Busypolling Test</span><a class="headerlink" href="#id12" title="Link to this table"></a></caption>
 <colgroup>
 <col style="width: 26.9%" />
 <col style="width: 26.9%" />
@@ -652,8 +673,17 @@ is designed to test busy polling with AF_XDP sockets.</p>
 <code class="docutils literal notranslate"><span class="pre">tests/busypolling/</span></code>.</p>
 <p>Hardware: Intel CPU with Intel i225/i226</p>
 </section>
+<section id="ethercat">
+<h3>EtherCAT<a class="headerlink" href="#ethercat" title="Link to this heading"></a></h3>
+<p>The following test scenario is designed to simulate EtherCAT. It creates a cyclic EtherCAT traffic.
+The NIC is connected to an EtherCAT sub-device (e.g. EK1100). No other traffic should be running
+parallel to EtherCAT. There is no need for the mirror application, since the sub-device acts as the
+mirror of the traffic.</p>
+<p>All required configuration files and scripts are located in
+<code class="docutils literal notranslate"><span class="pre">tests/ethercat/</span></code>.</p>
+</section>
 <section id="working-clock">
-<h3>Working Clock<a class="headerlink" href="#working-clock" title="Permalink to this heading"></a></h3>
+<h3>Working Clock<a class="headerlink" href="#working-clock" title="Link to this heading"></a></h3>
 <p>IEEE 60802 (the industrial TSN profile for automation) defines at least two time domains:</p>
 <ul class="simple">
 <li><p><strong>Global time</strong>: Is a global time domain e.g., based on UTC. It is used to correlate events and
@@ -676,8 +706,9 @@ released, but in the master branch of <code class="docutils literal notranslate"
 </div>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
-<p>The Linux kernel does not support <code class="docutils literal notranslate"><span class="pre">clock_nanosleep(2)</span></code> for <code class="docutils literal notranslate"><span class="pre">CLOCK_AUX</span></code> yet. To run
-this test case successfully we have to wait for Linux &gt;= v7.2.</p>
+<p>The mainline Linux kernel does not support <code class="docutils literal notranslate"><span class="pre">clock_nanosleep(2)</span></code> for <code class="docutils literal notranslate"><span class="pre">CLOCK_AUX</span></code> yet
+(as of v7.3). Running this test case requires a kernel with additional patches providing
+that support.</p>
 </div>
 <p>All required configuration files and scripts are located in <code class="docutils literal notranslate"><span class="pre">tests/working_clock/</span></code>,
 <code class="docutils literal notranslate"><span class="pre">tests/working_clock_2/</span></code> and <code class="docutils literal notranslate"><span class="pre">tests/working_clock_3/</span></code>.</p>
@@ -692,36 +723,117 @@ a separate physical PHC. This allows to combine multi domain with EST.</p></li>
 </ul>
 <p>Hardware: Intel CPU with Intel i225/i226.</p>
 </section>
+<section id="further-test-scenarios">
+<h3>Further Test Scenarios<a class="headerlink" href="#further-test-scenarios" title="Link to this heading"></a></h3>
+<p>In addition to the scenarios described above, the <code class="docutils literal notranslate"><span class="pre">tests/</span></code> folder contains the following
+configurations:</p>
+<table class="docutils align-default" id="id13">
+<caption><span class="caption-text">Further test scenarios</span><a class="headerlink" href="#id13" title="Link to this table"></a></caption>
+<colgroup>
+<col style="width: 35.0%" />
+<col style="width: 65.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Directory</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">opcua</span></code>, <code class="docutils literal notranslate"><span class="pre">opcua_packet</span></code></p></td>
+<td><p>OPC/UA PubSub simulation via the <code class="docutils literal notranslate"><span class="pre">GenericL2</span></code> traffic class using <code class="docutils literal notranslate"><span class="pre">AF_XDP</span></code> or
+<code class="docutils literal notranslate"><span class="pre">AF_PACKET</span></code> sockets. Starting point for non-PROFINET middlewares.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">opcua_txtime</span></code></p></td>
+<td><p>OPC/UA PubSub with Tx Launch Time in combination with <code class="docutils literal notranslate"><span class="pre">AF_XDP</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">opcua_fpe</span></code></p></td>
+<td><p>OPC/UA PubSub with Frame Preemption (FPE) on Intel i225/i226.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">profinet_txtime</span></code></p></td>
+<td><p>PROFINET TSN with Tx Launch Time for TsnHigh and TsnLow in combination with <code class="docutils literal notranslate"><span class="pre">AF_XDP</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">profinet_sriov</span></code></p></td>
+<td><p>PROFINET on SR-IOV virtual functions of an Intel X550 (10G) with four instances (VID 100 to
+400) using <code class="docutils literal notranslate"><span class="pre">ApplicationBaseStartOffsetNS</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">profinet_veth</span></code>, <code class="docutils literal notranslate"><span class="pre">profinet_veth_xdp</span></code></p></td>
+<td><p>PROFINET over virtual Ethernet interfaces, which are moved into containers (network
+namespaces) and bridged together. Uses <code class="docutils literal notranslate"><span class="pre">AF_PACKET</span></code> or <code class="docutils literal notranslate"><span class="pre">AF_XDP</span></code> sockets.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">busypolling_125us</span></code>, <code class="docutils literal notranslate"><span class="pre">busypolling_250us</span></code>, <code class="docutils literal notranslate"><span class="pre">busypolling_8ms</span></code></p></td>
+<td><p>Busy polling scenario (see <a class="reference internal" href="#busypolling"><span class="std std-ref">Busypolling</span></a>) with different cycle times.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">busypolling_sp</span></code></p></td>
+<td><p>Busy polling scenario using strict priority instead of Qbv.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">busypolling_i210</span></code>, <code class="docutils literal notranslate"><span class="pre">i210</span></code>, <code class="docutils literal notranslate"><span class="pre">i210-i225</span></code></p></td>
+<td><p>Scenarios for Intel i210 NICs and for mixed i210/i225 setups.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">busypolling_napiconf</span></code></p></td>
+<td><p>Busy polling scenario using <code class="docutils literal notranslate"><span class="pre">napictl</span></code> for the per-queue NAPI configuration.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">busypolling_1ms_rtworkload</span></code>, <code class="docutils literal notranslate"><span class="pre">busypolling_1ms_rtworkload_multi</span></code></p></td>
+<td><p>Busy polling scenario with a real time compute workload (pointer chasing) on one or
+multiple CPUs. See <a class="reference internal" href="workload.html#workload"><span class="std std-ref">Real Time Compute Workloads</span></a>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">busypolling_1ms_rxtriggertx</span></code></p></td>
+<td><p>Busy polling scenario with workload, <code class="docutils literal notranslate"><span class="pre">ApplicationRxTriggeredTx</span></code> and
+<code class="docutils literal notranslate"><span class="pre">ApplicationRxWindowNS</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">intel_kpi</span></code></p></td>
+<td><p>Intel i226 KPI measurements with different cycle times and frame counts, partly including
+processing latency measurements (see <a class="reference internal" href="processing_latency.html#processinglatency"><span class="std std-ref">Processing Latency</span></a>).</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">imx93</span></code>, <code class="docutils literal notranslate"><span class="pre">stm32mp2</span></code></p></td>
+<td><p>Scenarios for the NXP i.MX93 and ST STM32MP2 platforms using stmmac. <code class="docutils literal notranslate"><span class="pre">stm32mp2</span></code> also
+includes CBS, FPE and Tx Launch Time configurations.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ew23</span></code>, <code class="docutils literal notranslate"><span class="pre">ew25</span></code>, <code class="docutils literal notranslate"><span class="pre">er26</span></code></p></td>
+<td><p>Demonstration setups for Embedded World 2023, Embedded World 2025 and Embedded Recipes 2026.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">workloads</span></code></p></td>
+<td><p>Example workloads <code class="docutils literal notranslate"><span class="pre">pointer_chasing</span></code> and <code class="docutils literal notranslate"><span class="pre">jacobi_2d</span></code>. See <a class="reference internal" href="workload.html#workload"><span class="std std-ref">Real Time Compute Workloads</span></a>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">unit</span></code></p></td>
+<td><p>Unit tests. See the Quality Assurance section.</p></td>
+</tr>
+</tbody>
+</table>
+</section>
 </section>
 <section id="tested-hardware">
-<h2>Tested Hardware<a class="headerlink" href="#tested-hardware" title="Permalink to this heading"></a></h2>
+<h2>Tested Hardware<a class="headerlink" href="#tested-hardware" title="Link to this heading"></a></h2>
 <p>The Linux RealTime Communication <code class="docutils literal notranslate"><span class="pre">Testbench</span></code> has been successfully tested on the following
 hardware platforms and TSN NIC(s).</p>
 <p>Hardware platforms:</p>
 <ul class="simple">
-<li><p>Intel Elkhart Lake</p></li>
-<li><p>Intel Comet Lake</p></li>
-<li><p>Intel Apollo Lake</p></li>
-<li><p>NXP imx93</p></li>
+<li><p>Intel x86_64</p></li>
+<li><p>NXP i.MX 8MP, i.MX 93, i.MX 943, and i.MX 95 (arm64)</p>
+<ul>
+<li><p>NXP published application note <code class="docutils literal notranslate"><span class="pre">AN14581</span></code> for benchmarking TSN/RTC capabilities on these
+processors</p></li>
+</ul>
+</li>
+<li><p>ST STM32MP2 (arm64)</p></li>
 </ul>
 <p>TSN NIC(s):</p>
 <ul class="simple">
-<li><p>Intel i210</p></li>
-<li><p>Intel i225</p></li>
-<li><p>Intel i226</p></li>
-<li><p>stmmac</p></li>
+<li><p>Intel i210 and i225/i226</p></li>
+<li><p>Intel/ST/NXP stmmac</p></li>
+<li><p>NXP NETC/ENETC</p></li>
 </ul>
 </section>
 <section id="switches">
-<h2>Switches<a class="headerlink" href="#switches" title="Permalink to this heading"></a></h2>
+<h2>Switches<a class="headerlink" href="#switches" title="Link to this heading"></a></h2>
 <p>The Linux RealTime Communication <code class="docutils literal notranslate"><span class="pre">Testbench</span></code> relies on precise time synchronization between all
 involved nodes. Therefore, the PTP is leveraged. As a consequence it is recommended to use Ethernet
 switches which do support PTP based on 802.1AS.</p>
-<p>Furthermore, when using Ethernet switches, disable the LLDP traffic class by setting
-<code class="docutils literal notranslate"><span class="pre">LldpNumFramesPerCycle</span></code> to 0. The Linux RealTime Communication <code class="docutils literal notranslate"><span class="pre">Testbench</span></code> simulates LLDP
-traffic with its own special crafted Ethernet frames, which are not valid LLDP messages in terms of
-the 802.1AB protocol.  As LLDP is link local traffic and interpreted by Ethernet switches, that will
-confuse the applications and the switches. Still LLDP can be enabled in the whole network.</p>
+<p>Furthermore, when using Ethernet switches, disable the LLDP traffic class by setting <code class="docutils literal notranslate"><span class="pre">LldpEnabled</span></code>
+to <code class="docutils literal notranslate"><span class="pre">False</span></code> (or <code class="docutils literal notranslate"><span class="pre">LldpNumFramesPerCycle</span></code> to 0). The Linux RealTime Communication <code class="docutils literal notranslate"><span class="pre">Testbench</span></code>
+simulates LLDP traffic with its own special crafted Ethernet frames, which are not valid LLDP
+messages in terms of the 802.1AB protocol.  As LLDP is link local traffic and interpreted by
+Ethernet switches, that will confuse the applications and the switches. Still LLDP can be enabled in
+the whole network.</p>
 </section>
 </section>
 

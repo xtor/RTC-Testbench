@@ -1,21 +1,22 @@
 
 
 <!DOCTYPE html>
-<html class="writer-html5" lang="en">
+<html class="writer-html5" lang="en" data-content_root="./">
 <head>
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Usage &mdash; Linux RealTime Communication Testbench v5.4 documentation</title>
+  <title>Usage &mdash; Linux RealTime Communication Testbench v5.5 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
+      <link rel="stylesheet" type="text/css" href="_static/custom.css?v=402af3af" />
 
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script data-url_root="./" id="documentation_options" src="_static/documentation_options.js?v=79f57d0a"></script>
-      <script src="_static/doctools.js?v=888ff710"></script>
-      <script src="_static/sphinx_highlight.js?v=4825356b"></script>
+      <script src="_static/documentation_options.js?v=a54d08a5"></script>
+      <script src="_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
     <link rel="index" title="Index" href="genindex.html" />
     <link rel="search" title="Search" href="search.html" />
@@ -64,6 +65,9 @@
 </ul>
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="configuration.html">Configuration</a></li>
+</ul>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="napictl.html">NAPI Configuration (napictl)</a></li>
 </ul>
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="statistics.html">Statistics</a></li>
@@ -121,9 +125,9 @@
            <div itemprop="articleBody">
              
   <section id="usage">
-<h1>Usage<a class="headerlink" href="#usage" title="Permalink to this heading"></a></h1>
+<h1>Usage<a class="headerlink" href="#usage" title="Link to this heading"></a></h1>
 <section id="command-line-usage">
-<h2>Command Line Usage<a class="headerlink" href="#command-line-usage" title="Permalink to this heading"></a></h2>
+<h2>Command Line Usage<a class="headerlink" href="#command-line-usage" title="Link to this heading"></a></h2>
 <p>The command line arguments for <code class="docutils literal notranslate"><span class="pre">reference</span></code> and <code class="docutils literal notranslate"><span class="pre">mirror</span></code> are rather simple. The
 PROFINET configuration options are described via external YAML file(s). For a
 detailed explanation of these configuration options, see section
@@ -148,10 +152,10 @@ usage:<span class="w"> </span>mirror<span class="w"> </span><span class="o">[</s
 </div>
 </section>
 <section id="signal-handling">
-<h2>Signal Handling<a class="headerlink" href="#signal-handling" title="Permalink to this heading"></a></h2>
+<h2>Signal Handling<a class="headerlink" href="#signal-handling" title="Link to this heading"></a></h2>
 <p>The <code class="docutils literal notranslate"><span class="pre">reference</span></code> and <code class="docutils literal notranslate"><span class="pre">mirror</span></code> programs handle the following signals:</p>
 <table class="docutils align-default" id="id1">
-<caption><span class="caption-text">Signal handling</span><a class="headerlink" href="#id1" title="Permalink to this table"></a></caption>
+<caption><span class="caption-text">Signal handling</span><a class="headerlink" href="#id1" title="Link to this table"></a></caption>
 <colgroup>
 <col style="width: 33.3%" />
 <col style="width: 66.7%" />
@@ -163,7 +167,7 @@ usage:<span class="w"> </span>mirror<span class="w"> </span><span class="o">[</s
 </thead>
 <tbody>
 <tr class="row-even"><td><p>SIGINT/SIGTERM</p></td>
-<td><p>Application shutdown. All threads and communucation will be stopped. Can take some time.</p></td>
+<td><p>Application shutdown. All threads and communication will be stopped. Can take some time.</p></td>
 </tr>
 <tr class="row-odd"><td><p>SIGUSR1</p></td>
 <td><p>Reset global statistics (e.g. log file). Useful only for testing.</p></td>
@@ -172,7 +176,7 @@ usage:<span class="w"> </span>mirror<span class="w"> </span><span class="o">[</s
 </table>
 </section>
 <section id="non-root-user">
-<h2>Non-root User<a class="headerlink" href="#non-root-user" title="Permalink to this heading"></a></h2>
+<h2>Non-root User<a class="headerlink" href="#non-root-user" title="Link to this heading"></a></h2>
 <p>The <code class="docutils literal notranslate"><span class="pre">reference</span></code> and <code class="docutils literal notranslate"><span class="pre">mirror</span></code> programs are real time applications, which
 require to have permissions to use real time scheduling priorities, to create
 and use RAW and XDP sockets and to perform memory locking. In order to run the
