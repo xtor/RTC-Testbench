@@ -1,0 +1,52 @@
+---
+#
+# Copyright (C) 2026 Intel Corporation
+#
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# Mirror YAML configuration file for Intel i226-LM on enp1s0
+# (100Mbps, HW strict priority, AF_XDP ZC + wakeup + busy-poll, core 3).
+#
+Application:
+  ApplicationClockId: CLOCK_TAI
+  # ApplicationBaseStartTimeNS: 0
+  ApplicationBaseCycleTimeNS: 1ms
+  ApplicationTxBaseOffsetNS: 800us
+  ApplicationRxBaseOffsetNS: 500us
+  ApplicationRxWindowNS: 100us
+  ApplicationXdpProgram: xdp_kern_profinet_vid100.o
+TsnHigh:
+  TsnHighEnabled: true
+  TsnHighSocketType: AF_XDP
+  TsnHighXdpSkbMode: false
+  TsnHighXdpZcMode: true
+  TsnHighXdpWakeupMode: true
+  TsnHighXdpBusyPollMode: true
+  TsnHighTxTimeEnabled: false
+  TsnHighTxTimeOffsetNS: 0
+  TsnHighTxTimeStampEnabled: false
+  TsnHighVid: 100
+  TsnHighPcp: 6
+  TsnHighNumFramesPerCycle: 64
+  TsnHighPayloadPattern: |
+    TsnHighPayloadPattern
+  TsnHighFrameLength: 60
+  TsnHighRxQueue: 3
+  TsnHighTxQueue: 3
+  TsnHighSocketPriority: 7
+  TsnHighTxThreadPriority: 98
+  TsnHighRxThreadPriority: 98
+  TsnHighTxThreadCpu: 3
+  TsnHighRxThreadCpu: 3
+  TsnHighInterface: enp1s0
+  TsnHighDestination: 80:6d:97:5b:72:73
+Log:
+  LogThreadPriority: 1
+  LogThreadCpu: 1
+  LogFile: /var/log/mirror_vid100.log
+  LogLevel: Info
+Debug:
+  DebugStopTraceOnOutlier: false
+  DebugStopTraceOnError: false
+  DebugMonitorMode: false
+  DebugMonitorDestination: 44:44:44:44:44:44

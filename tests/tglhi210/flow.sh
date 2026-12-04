@@ -1,0 +1,165 @@
+#!/bin/bash
+#
+# Copyright (C) 2026 Intel Corporation
+#
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# Setup the Tx and Rx traffic flows for Intel i226 at 100Mbps using
+# hardware-assisted strict priority (mqprio) and XDP busy polling.
+#
+
+set -e
+
+export PATH="$PATH:/usr/local/sbin:/usr/sbin:/sbin"
+
+source ../lib/common.sh
+source ../lib/igc.sh
+
+#
+# Command line arguments.
+#
+INTERFACE=$1
+CYCLETIME_NS=$2
+
+[ -z "$INTERFACE" ] && INTERFACE="enp1s0"        # default: enp1s0
+[ -z "$CYCLETIME_NS" ] && CYCLETIME_NS="1000000" # default: 1ms
+
+setup_pcie_d0_no_aspm() {
+  local iface=$1
+  local dev_path cur node attr pmcsr val l1ctl
+  local -a chain_bottom_up=()
+  local -a chain_top_down=()
+  local i
+
+  dev_path=$(readlink -f "/sys/class/net/${iface}/device" 2>/dev/null || true)
+  if [ -z "$dev_path" ] || [[ "$dev_path" != *"/pci"* ]]; then
+    return 0
+  fi
+
+  # Walk PCIe hierarchy from endpoint up to the attached root port.
+  cur="$dev_path"
+  while [ -n "$cur" ] && [ "$cur" != "/" ]; do
+    node=$(basename "$cur")
+    if [[ "$node" =~ ^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$ ]]; then
+      chain_bottom_up+=("$node")
+      cur=$(dirname "$cur")
+    else
+      break
+    fi
+  done
+
+  if [ "${#chain_bottom_up[@]}" -eq 0 ]; then
+    return 0
+  fi
+
+  for ((i = ${#chain_bottom_up[@]} - 1; i >= 0; i--)); do
+    chain_top_down+=("${chain_bottom_up[$i]}")
+  done
+
+  # 1. Force D0 active state top-down (root port -> intermediate bridges -> endpoint).
+  for node in "${chain_top_down[@]}"; do
+    if [ -w "/sys/bus/pci/devices/${node}/power/control" ]; then
+      echo on >"/sys/bus/pci/devices/${node}/power/control" 2>/dev/null || true
+    fi
+    if command -v setpci >/dev/null 2>&1; then
+      pmcsr=$(setpci -s "$node" CAP_PM+0x04.w 2>/dev/null || true)
+      if [ -n "$pmcsr" ] && [ $((0x${pmcsr} & 0x3)) -ne 0 ]; then
+        setpci -s "$node" CAP_PM+0x04.w=0:3 || true
+        sleep 0.01
+        pmcsr=$(setpci -s "$node" CAP_PM+0x04.w 2>/dev/null || true)
+        if [ -n "$pmcsr" ] && [ $((0x${pmcsr} & 0x3)) -ne 0 ]; then
+          echo "Warning: ${node} failed to enter D0 (PMCSR=0x${pmcsr})" >&2
+        fi
+      fi
+    fi
+  done
+
+  # 2. Disable ASPM completely bottom-up (endpoint -> intermediate bridges -> root port).
+  for node in "${chain_bottom_up[@]}"; do
+    for attr in l0s_aspm l1_aspm l1_1_aspm l1_2_aspm clkpm; do
+      if [ -w "/sys/bus/pci/devices/${node}/link/${attr}" ]; then
+        echo 0 >"/sys/bus/pci/devices/${node}/link/${attr}" 2>/dev/null || true
+      fi
+    done
+
+    # Direct PCI config space override (essential when pcie_aspm=off leaves BIOS ASPM enabled).
+    if command -v setpci >/dev/null 2>&1; then
+      l1ctl=$(setpci -s "$node" ECAP_L1PM+0x08.l 2>/dev/null || true)
+      if [ -n "$l1ctl" ] && [ $((0x${l1ctl} & 0xf)) -ne 0 ]; then
+        setpci -s "$node" ECAP_L1PM+0x08.l=0:f || true
+        l1ctl=$(setpci -s "$node" ECAP_L1PM+0x08.l 2>/dev/null || true)
+        if [ -n "$l1ctl" ] && [ $((0x${l1ctl} & 0xf)) -ne 0 ]; then
+          echo "Warning: ${node} failed to clear L1SubCtl1 (0x${l1ctl})" >&2
+        fi
+      fi
+
+      val=$(setpci -s "$node" CAP_EXP+0x10.w 2>/dev/null || true)
+      if [ -n "$val" ] && [ $((0x${val} & 0x103)) -ne 0 ]; then
+        setpci -s "$node" CAP_EXP+0x10.w=0:103 || true
+        val=$(setpci -s "$node" CAP_EXP+0x10.w 2>/dev/null || true)
+        if [ -n "$val" ] && [ $((0x${val} & 0x103)) -ne 0 ]; then
+          echo "Warning: ${node} failed to clear ASPM/ClkPM (LnkCtl=0x${val})" >&2
+        fi
+      fi
+    fi
+  done
+}
+
+setup_pcie_d0_no_aspm "${INTERFACE}"
+
+ip link set dev "${INTERFACE}" up
+
+load_kernel_modules
+
+napi_defer_hard_irqs "${INTERFACE}" "${CYCLETIME_NS}"
+
+igc_start "${INTERFACE}"
+
+#
+# Override igc_start() link speed to 100Mbps full duplex.
+#
+ethtool -s "${INTERFACE}" speed 100 autoneg on duplex full
+
+#
+# Clear any previous root qdisc (e.g. taprio) before configuring mqprio.
+#
+tc qdisc del dev "${INTERFACE}" root 2>/dev/null || true
+
+#
+# Tx Assignment with hardware-assisted strict priority (no taprio).
+# Upstream igc requires increasing queue offsets per TC and programs IGC_TXARB
+# with PRIO_0 (highest strict priority) on Tx Q 3 down to PRIO_3 on Tx Q 0.
+#
+# SocketPriority 7 -> TC 3 -> Tx Q 3 - TsnHigh (highest HW priority)
+# SocketPriority 6 -> TC 2 -> Tx Q 2 - TsnLow
+# SocketPriority 5 -> TC 1 -> Tx Q 1 - RTC
+# Everything else  -> TC 0 -> Tx Q 0 - RTA / PTP / Best Effort (lowest)
+#
+tc qdisc replace dev "${INTERFACE}" handle 100 parent root mqprio num_tc 4 \
+  map 0 0 0 0 0 1 2 3 0 0 0 0 0 0 0 0 \
+  queues 1@0 1@1 1@2 1@3 \
+  hw 1
+
+#
+# Clear existing Rx ntuple rules so flow.sh is idempotent across re-runs.
+#
+for rule in $(ethtool -n "${INTERFACE}" 2>/dev/null | awk '/^Filter:/ { print $2 }'); do
+  ethtool -N "${INTERFACE}" delete "${rule}" || true
+done
+
+#
+# Rx Queues Assignment.
+#
+# PCP 6 (TsnHigh)      -> Rx Q 3
+# PCP 5 (TsnLow)       -> Rx Q 2
+# PCP 4 (RTC)          -> Rx Q 1
+# Everything else/PTP  -> Rx Q 0
+#
+RXQUEUES=(0 3 2 1 0 0 0 0 0 0)
+igc_rx_queues_assign "${INTERFACE}" RXQUEUES
+
+igc_end "${INTERFACE}"
+
+setup_irqs "${INTERFACE}"
+
+exit 0
