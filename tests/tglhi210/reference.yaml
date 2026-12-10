@@ -4,8 +4,8 @@
 #
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# Reference YAML configuration file for Intel i226-LM on enp1s0
-# (100Mbps, HW strict priority, AF_XDP ZC + wakeup + busy-poll, core 3).
+# Reference YAML configuration file for Intel i210 on enp170s0
+# (100Mbps, strict priority, AF_XDP ZC + wakeup + busy-poll, core 3).
 #
 Application:
   ApplicationClockId: CLOCK_TAI
@@ -31,18 +31,18 @@ TsnHigh:
   TsnHighPayloadPattern: |
     TsnHighPayloadPattern
   TsnHighFrameLength: 60
-  TsnHighRxQueue: 3
-  TsnHighTxQueue: 3
+  TsnHighRxQueue: 0
+  TsnHighTxQueue: 0
   TsnHighSocketPriority: 7
   TsnHighTxThreadPriority: 98
   TsnHighRxThreadPriority: 98
   TsnHighTxThreadCpu: 3
   TsnHighRxThreadCpu: 3
-  TsnHighInterface: enp1s0
-  TsnHighDestination: 80:6d:97:5b:71:95
+  TsnHighInterface: enp170s0
+  TsnHighDestination: 80:6d:97:5b:71:d7
 Log:
   LogThreadPriority: 1
-  LogThreadCpu: 1
+  LogThreadCpu: 2
   LogFile: /var/log/reference_vid100.log
   LogLevel: Info
 Debug:

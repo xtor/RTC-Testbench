@@ -318,7 +318,7 @@ def parse_args():
         )
     )
     parser.add_argument(
-        "-i", "--interface", default="enp1s0", help="Rx network interface"
+        "-i", "--interface", default="enp3s0", help="Rx network interface"
     )
     parser.add_argument(
         "-n", "--num-frames", type=int, default=64, help="Frames per burst"

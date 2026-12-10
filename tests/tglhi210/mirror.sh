@@ -11,13 +11,14 @@ export PATH="$PATH:/usr/local/sbin:/usr/sbin:/sbin"
 
 cd "$(dirname "$0")"
 
-INTERFACE=${1:-enp1s0}
+INTERFACE=${1:-enp3s0}
 
 ip link set dev "${INTERFACE}" up
 
 # Start PTP
-../../scripts/ptp.sh "${INTERFACE}"
-sleep 30
+# As long as we only check cycle to cycle jitter, we do not need time sync
+#../../scripts/ptp.sh "${INTERFACE}"
+#sleep 30
 
 # Configure flow
 ./flow.sh "${INTERFACE}"

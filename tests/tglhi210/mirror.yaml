@@ -4,8 +4,8 @@
 #
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# Mirror YAML configuration file for Intel i226-LM on enp1s0
-# (100Mbps, HW strict priority, AF_XDP ZC + wakeup + busy-poll, core 3).
+# Mirror YAML configuration file for Intel i226-LM on enp3s0
+# (100Mbps, strict priority, AF_XDP ZC + wakeup + busy-poll, core 3).
 #
 Application:
   ApplicationClockId: CLOCK_TAI
@@ -38,11 +38,11 @@ TsnHigh:
   TsnHighRxThreadPriority: 98
   TsnHighTxThreadCpu: 3
   TsnHighRxThreadCpu: 3
-  TsnHighInterface: enp1s0
-  TsnHighDestination: 80:6d:97:5b:72:73
+  TsnHighInterface: enp3s0
+  TsnHighDestination: b4:96:91:c5:84:0f
 Log:
   LogThreadPriority: 1
-  LogThreadCpu: 1
+  LogThreadCpu: 2
   LogFile: /var/log/mirror_vid100.log
   LogLevel: Info
 Debug:
