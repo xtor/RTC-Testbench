@@ -5,7 +5,8 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Setup the Tx and Rx traffic flows for Intel i226 (igc) and Intel i210 (igb)
-# at 100Mbps using strict priority (mqprio) and XDP busy polling.
+# at 100Mbps using strict priority (mqprio), PCIe D0/no-ASPM, and driver-appropriate
+# NAPI / interrupt coalescing settings.
 #
 
 set -e
@@ -21,9 +22,16 @@ source ../lib/igc.sh
 #
 INTERFACE=$1
 CYCLETIME_NS=$2
+XDP_ZC_BUSYPOLL=$3
 
 [ -z "$INTERFACE" ] && INTERFACE="enp3s0"        # default: enp3s0
 [ -z "$CYCLETIME_NS" ] && CYCLETIME_NS="1000000" # default: 1ms
+# Enable NAPI hard-IRQ deferral only when AF_XDP zero-copy busy polling is used
+# (e.g. XDP_ZC_BUSYPOLL=1 on igc). Copy mode (ZcMode=false) relies on timely NAPI
+# interrupts to reclaim sk_buff completions and avoid multi-millisecond stalls.
+if [ -z "$XDP_ZC_BUSYPOLL" ]; then
+  XDP_ZC_BUSYPOLL=0
+fi
 
 setup_pcie_d0_no_aspm() {
   local iface=$1
@@ -62,6 +70,7 @@ setup_pcie_d0_no_aspm() {
     if [ -w "/sys/bus/pci/devices/${node}/power/control" ]; then
       echo on >"/sys/bus/pci/devices/${node}/power/control" 2>/dev/null || true
     fi
+
     if command -v setpci >/dev/null 2>&1; then
       pmcsr=$(setpci -s "$node" CAP_PM+0x04.w 2>/dev/null || true)
       if [ -n "$pmcsr" ] && [ $((0x${pmcsr} & 0x3)) -ne 0 ]; then
@@ -106,19 +115,29 @@ setup_pcie_d0_no_aspm() {
   done
 }
 
+disable_napi_deferral() {
+  local iface=$1
+
+  if [ -w "/sys/class/net/${iface}/napi_defer_hard_irqs" ]; then
+    echo 0 >"/sys/class/net/${iface}/napi_defer_hard_irqs"
+  fi
+  if [ -w "/sys/class/net/${iface}/gro_flush_timeout" ]; then
+    echo 0 >"/sys/class/net/${iface}/gro_flush_timeout"
+  fi
+}
+
 DRIVER=$(basename "$(readlink -f "/sys/class/net/${INTERFACE}/device/driver" 2>/dev/null || true)")
 if [ "$DRIVER" != "igc" ] && [ "$DRIVER" != "igb" ]; then
   echo "Unsupported driver '${DRIVER:-unknown}' for interface ${INTERFACE}; expected igc or igb." >&2
   exit 1
 fi
 
-#setup_pcie_d0_no_aspm "${INTERFACE}"
+# Prevent PCIe L1/L1.2 wakeup stalls (~50-380us) across inter-burst idle windows.
+setup_pcie_d0_no_aspm "${INTERFACE}"
 
 ip link set dev "${INTERFACE}" up
 
 load_kernel_modules
-
-napi_defer_hard_irqs "${INTERFACE}" "${CYCLETIME_NS}"
 
 #
 # Clear any previous root qdisc (e.g. taprio) before configuring mqprio.
@@ -135,8 +154,19 @@ done
 if [ "$DRIVER" = "igc" ]; then
   igc_start "${INTERFACE}"
 
-  # Ensure 100Mbps full duplex.
+  # Apply NAPI deferral after igc_start() so driver defaults cannot overwrite sysfs;
+  # default to immediate hard IRQs (XDP_ZC_BUSYPOLL=0) when running AF_XDP copy mode.
+  if [ "$XDP_ZC_BUSYPOLL" = "1" ]; then
+    napi_defer_hard_irqs "${INTERFACE}" "${CYCLETIME_NS}"
+  else
+    disable_napi_deferral "${INTERFACE}"
+    ethtool -C "${INTERFACE}" rx-usecs 0 tx-usecs 0 2>/dev/null || \
+      ethtool -C "${INTERFACE}" rx-usecs 0 2>/dev/null || true
+  fi
+
+  # Ensure 100Mbps full duplex and EEE disabled.
   ethtool -s "${INTERFACE}" speed 100 autoneg on duplex full
+  ethtool --set-eee "${INTERFACE}" eee off 2>/dev/null || true
 
   #
   # Tx Assignment with hardware-assisted strict priority (no taprio).
@@ -167,6 +197,14 @@ if [ "$DRIVER" = "igc" ]; then
   igc_end "${INTERFACE}"
 else
   igb_start "${INTERFACE}"
+
+  # Mainline igb runs AF_XDP in copy mode (ZcMode=false) and requires immediate
+  # NAPI interrupts (no napi_defer_hard_irqs / gro_flush_timeout timer batching)
+  # to reclaim sk_buff Tx completions without multi-millisecond jitter stalls.
+  # Applied after igb_start() so any coalescing defaults from ../lib/igb.sh are overridden.
+  disable_napi_deferral "${INTERFACE}"
+  ethtool -C "${INTERFACE}" rx-usecs 0 tx-usecs 0 2>/dev/null || \
+    ethtool -C "${INTERFACE}" rx-usecs 0 2>/dev/null || true
 
   # Enforce 100Mbps full duplex and disable EEE when supported.
   ethtool -s "${INTERFACE}" speed 100 autoneg on duplex full

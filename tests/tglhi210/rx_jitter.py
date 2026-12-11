@@ -4,7 +4,7 @@
 #
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# Capture incoming TsnHigh PROFINET frames via AF_PACKET recvmsg() with
+# Capture incoming RTC Testbench PROFINET frames via AF_PACKET recvmsg() with
 # SO_TIMESTAMPING MAC hardware Rx timestamps (nanosecond precision) and report
 # per-frame and global maximum cycle-to-cycle Rx jitter.
 #
@@ -211,7 +211,7 @@ def render_report(tracker, meta, sock_stats, elapsed, force_single_col=False):
     )
 
     lines.append(
-        f"TsnHigh Rx Jitter Monitor | iface={meta['iface']} vid={meta['vid']} "
+        f"Rx Jitter Monitor | iface={meta['iface']} vid={meta['vid']} "
         f"pcp={meta['pcp']} frame_id=0x{meta['frame_id']:04x} "
         f"cycle={tracker.cycle_ns} ns | AF_PACKET recvmsg tstamp=mac_hw_raw (nano)"
     )
@@ -321,7 +321,7 @@ def parse_args():
         "-i", "--interface", default="enp3s0", help="Rx network interface"
     )
     parser.add_argument(
-        "-n", "--num-frames", type=int, default=64, help="Frames per burst"
+        "-n", "--num-frames", type=int, default=1, help="Frames per burst"
     )
     parser.add_argument(
         "-c",

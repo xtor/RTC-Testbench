@@ -1,52 +1,43 @@
----
 #
 # Copyright (C) 2026 Intel Corporation
 #
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Mirror YAML configuration file for Intel i226-LM on enp3s0
-# (100Mbps, strict priority, AF_XDP ZC + wakeup + busy-poll, core 3).
+# (100Mbps, strict priority, AF_XDP copy mode + wakeup + busy-poll, core 3).
 #
 Application:
   ApplicationClockId: CLOCK_TAI
-  # ApplicationBaseStartTimeNS: 0
   ApplicationBaseCycleTimeNS: 1ms
   ApplicationTxBaseOffsetNS: 800us
   ApplicationRxBaseOffsetNS: 500us
-  ApplicationRxWindowNS: 100us
   ApplicationXdpProgram: xdp_kern_profinet_vid100.o
-TsnHigh:
-  TsnHighEnabled: true
-  TsnHighSocketType: AF_XDP
-  TsnHighXdpSkbMode: false
-  TsnHighXdpZcMode: true
-  TsnHighXdpWakeupMode: true
-  TsnHighXdpBusyPollMode: true
-  TsnHighTxTimeEnabled: false
-  TsnHighTxTimeOffsetNS: 0
-  TsnHighTxTimeStampEnabled: false
-  TsnHighVid: 100
-  TsnHighPcp: 6
-  TsnHighNumFramesPerCycle: 64
-  TsnHighPayloadPattern: |
-    TsnHighPayloadPattern
-  TsnHighFrameLength: 60
-  TsnHighRxQueue: 3
-  TsnHighTxQueue: 3
-  TsnHighSocketPriority: 7
-  TsnHighTxThreadPriority: 98
-  TsnHighRxThreadPriority: 98
-  TsnHighTxThreadCpu: 3
-  TsnHighRxThreadCpu: 3
-  TsnHighInterface: enp3s0
-  TsnHighDestination: b4:96:91:c5:84:0f
+Rtc:
+  RtcEnabled: true
+  RtcSocketType: AF_XDP
+  RtcXdpSkbMode: false
+  RtcXdpZcMode: false
+  RtcXdpWakeupMode: true
+  RtcXdpBusyPollMode: true
+  RtcVid: 100
+  RtcPcp: 4
+  RtcNumFramesPerCycle: 1
+  RtcPayloadPattern: |
+    RtcPayloadPattern
+  RtcFrameLength: 124
+  RtcRxQueue: 1
+  RtcTxQueue: 1
+  RtcSocketPriority: 5
+  RtcTxThreadPriority: 98
+  RtcRxThreadPriority: 98
+  RtcTxThreadCpu: 3
+  RtcRxThreadCpu: 3
+  RtcInterface: enp3s0
+  RtcDestination: b4:96:91:c5:84:0f
 Log:
   LogThreadPriority: 1
   LogThreadCpu: 2
   LogFile: /var/log/mirror_vid100.log
   LogLevel: Info
 Debug:
-  DebugStopTraceOnOutlier: false
   DebugStopTraceOnError: false
-  DebugMonitorMode: false
-  DebugMonitorDestination: 44:44:44:44:44:44

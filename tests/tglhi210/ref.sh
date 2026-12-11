@@ -22,7 +22,7 @@ ip link set dev "${INTERFACE}" up
 
 # Configure flow
 ./flow.sh "${INTERFACE}"
-sleep 30
+sleep 10
 
 # Start one instance of reference application
 cp ../../build/xdp_kern_*.o .

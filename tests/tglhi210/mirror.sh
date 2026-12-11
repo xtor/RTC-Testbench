@@ -22,17 +22,16 @@ ip link set dev "${INTERFACE}" up
 
 # Configure flow
 ./flow.sh "${INTERFACE}"
-sleep 30
 
-# Step 1: Capture incoming TsnHigh frames with nanosecond MAC HW Rx timestamps
-python3 ./rx_jitter.py -i "${INTERFACE}"
+# Step 1: Unidirectional Rx hardware-timestamp cycle-to-cycle jitter monitor (Rtc: PCP 4, FrameID 0x8000)
+python3 ./rx_jitter.py -i "${INTERFACE}" --pcp 4 --frame-id 0x8000
 
-# Step 2 (future): Run mirror application
-# cp ../../build/xdp_kern_*.o .
-# if systemctl cat realtime.slice >/dev/null 2>&1; then
-#   systemd-run --quiet --scope --slice=realtime.slice ../../build/mirror -c mirror.yaml >mirror.log 2>&1 </dev/null &
-# else
-#   ../../build/mirror -c mirror.yaml >mirror.log 2>&1 </dev/null &
-# fi
+# Step 2: Round-trip mirror application (uncomment below and comment rx_jitter.py above)
+#cp ../../build/xdp_kern_*.o .
+#if systemctl cat realtime.slice >/dev/null 2>&1; then
+#  systemd-run --quiet --scope --slice=realtime.slice ../../build/mirror -c mirror.yaml >mirror.log 2>&1
+#else
+#  ../../build/mirror -c mirror.yaml >mirror.log 2>&1
+#fi
 
 exit 0
