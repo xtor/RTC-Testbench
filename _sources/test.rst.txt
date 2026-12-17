@@ -89,7 +89,8 @@ network interface names, which have to be adjusted.
 
 The ``reference`` and ``mirror`` applications can be stopped with Ctrl-C and started again e.g. for
 testing changes in the YAML configurations. However, the ``mirror`` has to be always started before
-the ``reference``. This is due to the internal sequence counting mechanism.
+the ``reference``. This is due to the internal sequence counting mechanism. For repeatable
+fixed-length test runs, configure ``ApplicationSamples``.
 
 For use of the integrated TSN NICs on Intel Elkhart Lake a different configuration is required:
 
@@ -611,7 +612,9 @@ configurations:
 
    * - ``imx93``, ``stm32mp2``
      - Scenarios for the NXP i.MX93 and ST STM32MP2 platforms using stmmac. ``stm32mp2`` also
-       includes CBS, FPE and Tx Launch Time configurations.
+       includes CBS, FPE and Tx Launch Time configurations. ``imx93/profinet_rt_rtworkload`` adds
+       a real time compute workload (pointer chasing) sized for the Cortex-A55 cache hierarchy.
+       See :ref:`Workload`.
 
    * - ``ew23``, ``ew25``, ``er26``
      - Demonstration setups for Embedded World 2023, Embedded World 2025 and Embedded Recipes 2026.

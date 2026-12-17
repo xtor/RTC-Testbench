@@ -9,7 +9,7 @@
   <title>Histograms &mdash; Linux RealTime Communication Testbench v5.5 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
-      <link rel="stylesheet" type="text/css" href="_static/custom.css?v=402af3af" />
+      <link rel="stylesheet" type="text/css" href="_static/custom.css?v=351375b9" />
 
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
@@ -136,8 +136,8 @@ maximum and average values are displayed in the log files over the whole applica
 time. However, it does not show the distribution of the round-trip times. For example, the
 distribution is of interest to see the relation of outliers in contrast to regular case.</p>
 <p>Therefore, the Linux RealTime Communication Testbench also includes the possibility to generate a histogram file after
-a successful run. The histogram itself is a text file which can be easily plotted e.g., with
-<code class="docutils literal notranslate"><span class="pre">gnuplot</span></code>.</p>
+a successful run, i.e., on <code class="docutils literal notranslate"><span class="pre">SIGINT</span></code>/<code class="docutils literal notranslate"><span class="pre">SIGTERM</span></code> or after <code class="docutils literal notranslate"><span class="pre">ApplicationSamples</span></code> cycles. The
+histogram itself is a text file which can be easily plotted e.g., with <code class="docutils literal notranslate"><span class="pre">gnuplot</span></code>.</p>
 <p>The histogram functionality is disabled by default. To enable it, apply the following options the
 configuration file of the <code class="docutils literal notranslate"><span class="pre">reference</span></code> application.</p>
 </section>
