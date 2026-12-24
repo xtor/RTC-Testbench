@@ -763,6 +763,8 @@ static void test_mem_default_sizing(void __unused **state)
 			assert_int_equal(resolved.chunk_alignment, 4096);
 			assert_int_equal(resolved.buffer_headroom, 0);
 			assert_false(resolved.xdp_unaligned_mode);
+			/* Backed by base pages, deterministically. */
+			assert_int_equal(resolved.page_size, mem_get_base_page_size());
 			assert_int_equal(resolved.xdp_num_fill_descs, 4096);
 			assert_int_equal(resolved.xdp_num_rx_descs, 4096);
 			assert_int_equal(resolved.xdp_num_tx_descs, 4096);
@@ -1074,6 +1076,7 @@ static void test_mem_resolve_all_branches(void __unused **state)
 	unset_sizing(&conf);
 	assert_int_equal(config_resolve_xdp_mem(&conf, &r), 0);
 	assert_int_equal(r.chunk_size, MEM_DEFAULT_CHUNK_SIZE);
+	assert_int_equal(r.page_size, mem_get_base_page_size());
 	assert_int_equal(r.num_chunks, MEM_DEFAULT_NUM_CHUNKS);
 	assert_int_equal(r.chunk_alignment, MEM_DEFAULT_CHUNK_ALIGNMENT);
 	assert_int_equal(r.buffer_headroom, MEM_DEFAULT_BUFFER_HEADROOM);

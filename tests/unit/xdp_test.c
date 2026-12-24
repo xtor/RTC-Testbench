@@ -435,6 +435,7 @@ static struct xdp_config make_config(void)
 				.chunk_size = CHUNK_SIZE,
 				.chunk_alignment = CHUNK_SIZE,
 				.buffer_headroom = 64,
+				.page_size = mem_get_base_page_size(),
 			},
 	};
 
@@ -1703,6 +1704,7 @@ static void test_buffer_data_size(void **state)
 		.chunk_size = 2048,
 		.chunk_alignment = page_size,
 		.buffer_headroom = 0,
+		.page_size = page_size,
 	};
 	struct xdp_socket xsk = {0};
 

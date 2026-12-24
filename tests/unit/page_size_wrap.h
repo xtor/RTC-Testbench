@@ -4,15 +4,18 @@
  * Author Hector Blanco Alcaine <hector.blanco.alcaine@intel.com>
  *
  * Lets a unit test pretend that the system uses another page size, make the mapping of a memory
- * region fail and observe the mappings. The test binary is linked with -Wl,--wrap=sysconf
- * -Wl,--wrap=mmap -Wl,--wrap=munmap -Wl,--wrap=madvise, so the sysconf(_SC_PAGE_SIZE) in
- * mem_get_base_page_size() and the mmap(), munmap() and madvise() calls in mem.c end up in the
- * wrappers.
+ * region fail, observe the mappings and simulate huge pages on a system without a huge page pool.
+ * The test binary is linked with -Wl,--wrap=sysconf -Wl,--wrap=mmap -Wl,--wrap=munmap
+ * -Wl,--wrap=madvise -Wl,--wrap=access -Wl,--wrap=opendir -Wl,--wrap=readdir -Wl,--wrap=closedir,
+ * so the sysconf(_SC_PAGE_SIZE) in mem_get_base_page_size(), the access() and the directory listing
+ * of the huge page sizes in sysfs and the mmap(), munmap() and madvise() calls in mem.c end up in
+ * the wrappers.
  */
 
 #ifndef _PAGE_SIZE_WRAP_H_
 #define _PAGE_SIZE_WRAP_H_
 
+#include <stdbool.h>
 #include <stddef.h>
 
 /*
@@ -29,6 +32,24 @@ void test_set_mmap_failure(int err);
 
 /* Make madvise() fail with errno set to err, -1 restores it. */
 void test_set_madvise_failure(int err);
+
+/*
+ * Pretend that the kernel supports exactly these huge page sizes (in bytes): the access() of
+ * MEM_HUGEPAGES_SYSFS/hugepages-<size>kB succeeds for them only, and the listing of
+ * MEM_HUGEPAGES_SYSFS has an entry for each of them, in the order given, among entries that are not
+ * page sizes (which are skipped). NULL restores the real sysfs.
+ */
+void test_set_huge_page_sizes(const size_t *sizes, size_t num_sizes);
+
+/* Make the MEM_HUGEPAGES_SYSFS directory missing, as on a kernel without huge page support. */
+void test_set_huge_page_dir_missing(bool missing);
+
+/*
+ * Serve MAP_HUGETLB mappings from base pages, aligned to the requested huge page size, so that
+ * the huge page path runs on a system without a huge page pool. Without it, MAP_HUGETLB reaches
+ * the kernel.
+ */
+void test_set_simulate_hugetlb(bool simulate);
 
 struct test_mmap_stats {
 	int mmap_calls;

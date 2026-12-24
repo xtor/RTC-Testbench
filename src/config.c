@@ -1267,6 +1267,9 @@ int config_resolve_xdp_mem(const struct traffic_class_config *tc_config,
 	mem_config->xdp_unaligned_mode = tc_config->xdp_unaligned_mode;
 	mem_config->tx_metadata_len = config_xdp_tx_metadata_len(tc_config);
 
+	/* The UMEM is backed by base pages, the page size is not configurable yet. */
+	mem_config->page_size = mem_get_base_page_size();
+
 	/*
 	 * Every Rx chunk is put into the Fill ring once, when the socket is created, and every
 	 * chunk goes back to the Fill ring after its use: there are as many Rx chunks as Fill ring

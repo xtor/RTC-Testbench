@@ -29,7 +29,11 @@ set(PAGE_SIZE_WRAP_OPTIONS
   -Wl,--wrap=sysconf
   -Wl,--wrap=mmap
   -Wl,--wrap=munmap
-  -Wl,--wrap=madvise)
+  -Wl,--wrap=madvise
+  -Wl,--wrap=access
+  -Wl,--wrap=opendir
+  -Wl,--wrap=readdir
+  -Wl,--wrap=closedir)
 
 add_executable(config_test
   config_test.c
@@ -37,7 +41,7 @@ add_executable(config_test
   ${CMAKE_SOURCE_DIR}/src/config.c
   ${CMAKE_SOURCE_DIR}/src/mem.c)
 
-# Lets the test simulate other page sizes and mapping failures (see page_size_wrap.h).
+# Lets the test simulate other page sizes, huge pages and allocation failures (see page_size_wrap.h).
 target_link_options(config_test PRIVATE ${PAGE_SIZE_WRAP_OPTIONS})
 
 target_compile_options(config_test PRIVATE -Wall -Wextra -Wno-sign-compare -Wshadow -std=gnu99 -Wvla -Wmissing-prototypes)
@@ -82,7 +86,7 @@ add_executable(mem_test
   page_size_wrap.c
   ${CMAKE_SOURCE_DIR}/src/mem.c)
 
-# Lets the test simulate other page sizes and mapping failures (see page_size_wrap.h).
+# Lets the test simulate other page sizes, huge pages and allocation failures (see page_size_wrap.h).
 target_link_options(mem_test PRIVATE ${PAGE_SIZE_WRAP_OPTIONS})
 
 target_compile_options(mem_test PRIVATE -Wall -Wextra -Wno-sign-compare -Wshadow -std=gnu99 -Wvla -Wmissing-prototypes)

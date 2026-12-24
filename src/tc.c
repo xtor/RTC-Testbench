@@ -954,6 +954,7 @@ int tc_threads_create(struct thread_context *ctx)
 					.chunk_alignment = mem_cfg.chunk_alignment,
 					.buffer_headroom = mem_cfg.buffer_headroom,
 					.tx_metadata_len = mem_cfg.tx_metadata_len,
+					.page_size = mem_cfg.page_size,
 				},
 		};
 

@@ -327,6 +327,8 @@ struct xdp_mem_config {
 	size_t xdp_num_comp_descs;
 	bool xdp_unaligned_mode;
 	size_t tx_metadata_len;
+	/* The base page size or a huge page size, never CONFIG_MEM_UNSET. */
+	size_t page_size;
 };
 
 int config_read_from_file(const char *config_file);

@@ -11,16 +11,27 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* The huge page sizes the system supports are listed here as hugepages-<size>kB. */
+#define MEM_HUGEPAGES_SYSFS "/sys/kernel/mm/hugepages"
+/* Room for the page sizes mem_get_supported_page_sizes() returns. */
+#define MEM_MAX_PAGE_SIZES 8
+
 #define MEM_ALIGN_UP(x, align) (((x) + ((align) - 1)) & ~((size_t)(align) - 1))
 
 /*
  * Contiguous page-aligned memory backing a pool.
  *
- * The memory is an anonymous mapping of base pages, excluded from transparent huge pages
- * (MADV_NOHUGEPAGE), whatever the THP policy of the system is, so the backing is deterministic.
+ * The memory is mapped with the page size that is configured for the pool, so the backing is
+ * deterministic:
+ *  - the base page size of the system (PAGE_SIZE): an anonymous mapping that is excluded from
+ *    transparent huge pages (MADV_NOHUGEPAGE), whatever the THP policy of the system is;
+ *  - a huge page size supported by the system (listed in MEM_HUGEPAGES_SYSFS, e.g. 2 MiB or
+ *    1 GiB): a hugetlbfs mapping (MAP_HUGETLB) of exactly that size, taken from the huge page
+ *    pool of the system. The allocation fails if the pool cannot provide it.
+ * Other page sizes are rejected.
  *
  * Hierarchy:
- *   mem_region (PAGE_SIZE-aligned contiguous allocation)
+ *   mem_region (contiguous mapping, aligned to and sized in multiples of its page size)
  *    └── Chunk [0 .. num_rx_chunks + num_tx_chunks - 1]
  *         (power-of-2 size <= PAGE_SIZE; never crosses a page boundary)
  *         └── Buffer (1 per chunk), with the layout the kernel gives to Rx buffers
@@ -71,13 +82,17 @@ struct mem_pool_config {
 	size_t num_tx_chunks;
 	size_t chunk_size;
 	/*
-	 * Required: a power of 2 not below chunk_size and not above the base page size, there is no
-	 * default. It is the distance between chunks. The region is aligned to the base page size
-	 * only.
+	 * Required: a power of 2 not below chunk_size and not above page_size, there is no default.
+	 * It is the distance between chunks. The region is aligned to page_size only.
 	 */
 	size_t chunk_alignment;
 	size_t buffer_headroom;
 	size_t tx_metadata_len;
+	/*
+	 * Required: the page size backing the pool, the base page size or a supported huge page
+	 * size, see mem_page_size_is_supported(). There is no default.
+	 */
+	size_t page_size;
 };
 
 struct mem_pool {
@@ -97,11 +112,33 @@ bool mem_is_power_of_two(size_t val);
  */
 size_t mem_get_base_page_size(void);
 
+/* Whether the pages of this size are larger than the base pages: they come from hugetlbfs. */
+bool mem_page_size_is_huge(size_t page_size);
+
 /*
- * The region is aligned to the base page size and its size is rounded up to a multiple of it.
- * Returns the negated error number of the failing system call.
+ * Whether the system can back memory with pages of this size: the base page size, or a huge page
+ * size the kernel lists in MEM_HUGEPAGES_SYSFS. A listed size does not mean that huge pages of it
+ * are reserved: that is known when they are allocated.
  */
-int mem_region_alloc(struct mem_region *region, size_t size);
+bool mem_page_size_is_supported(size_t page_size);
+
+/*
+ * Store the supported page sizes in page_sizes in ascending order, the base page size first, up to
+ * max sizes. Returns how many are stored.
+ */
+size_t mem_get_supported_page_sizes(size_t *page_sizes, size_t max);
+
+/*
+ * Format a size with the largest unit (KiB, MiB, GiB) that gives an exact value: 4096 -> "4KiB",
+ * 2097152 -> "2MiB", 1000 -> "1000". Returns what snprintf() returns.
+ */
+int mem_format_size(size_t size, char *buf, size_t len);
+
+/*
+ * page_size is required: the base page size or a supported huge page size. The region is aligned to
+ * page_size and its size is rounded up to a multiple of it.
+ */
+int mem_region_alloc(struct mem_region *region, size_t size, size_t page_size);
 void mem_region_free(struct mem_region *region);
 
 int mem_pool_create(struct mem_pool *pool, const struct mem_pool_config *cfg);
