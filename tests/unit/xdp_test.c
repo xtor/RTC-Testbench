@@ -17,8 +17,10 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include <net/if.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 
 #include <cmocka.h>
@@ -26,6 +28,7 @@
 #include "config.h"
 #include "log.h"
 #include "net.h"
+#include "page_size_wrap.h"
 #include "security.h"
 #include "stat.h"
 #include "tx_time.h"
@@ -44,8 +47,10 @@ struct round_trip_context round_trip_contexts[NUM_FRAME_TYPES];
 static struct {
 	int errors;
 	int warnings;
+	int infos;
 	int debugs;
 	char last_error[256];
+	char last_info[256];
 } lg;
 
 void log_message(enum log_level level, const char *format, ...)
@@ -59,6 +64,11 @@ void log_message(enum log_level level, const char *format, ...)
 		va_end(args);
 	} else if (level == LOG_LEVEL_WARNING) {
 		lg.warnings++;
+	} else if (level == LOG_LEVEL_INFO) {
+		lg.infos++;
+		va_start(args, format);
+		vsnprintf(lg.last_info, sizeof(lg.last_info), format, args);
+		va_end(args);
 	} else {
 		lg.debugs++;
 	}
@@ -172,6 +182,7 @@ static struct {
 	int sendto_calls, recvfrom_calls, setsockopt_calls, hwts_calls;
 	struct xsk_umem_opts umem_opts;
 	struct xsk_umem_config umem_cfg;
+	__u64 umem_size; /* the size of the UMEM given to the kernel, with either call */
 	struct xsk_socket_config sock_cfg;
 	uint32_t sock_queue;
 	int map_update_calls;
@@ -361,14 +372,16 @@ struct xsk_umem *xsk_umem__create_opts(void __unused *umem_area, struct xsk_ring
 				       struct xsk_ring_cons *comp, struct xsk_umem_opts *opts)
 {
 	fk.umem_opts = *opts;
+	fk.umem_size = opts->size;
 	return fk_umem_create(fill, comp, opts->fill_size, opts->comp_size);
 }
 
-int xsk_umem__create(struct xsk_umem **umem, void __unused *umem_area, __u64 __unused size,
+int xsk_umem__create(struct xsk_umem **umem, void __unused *umem_area, __u64 size,
 		     struct xsk_ring_prod *fill, struct xsk_ring_cons *comp,
 		     const struct xsk_umem_config *config)
 {
 	fk.umem_cfg = *config;
+	fk.umem_size = size;
 	*umem = fk_umem_create(fill, comp, config->fill_size, config->comp_size);
 	return *umem ? 0 : -errno;
 }
@@ -498,7 +511,6 @@ static void test_open_close_socket(void **state)
 	assert_int_equal(fk.umem_opts.tx_metadata_len, 0);
 	assert_true(fk.umem_opts.flags & XDP_UMEM_UNALIGNED_CHUNK_FLAG);
 	assert_false(fk.umem_opts.flags & XDP_UMEM_TX_METADATA_LEN);
-	assert_int_equal(fk.umem_opts.size, xsk->umem.pool.region.size);
 #else
 	assert_int_equal(fk.umem_cfg.frame_size, CHUNK_SIZE);
 	assert_int_equal(fk.umem_cfg.frame_headroom, 64);
@@ -506,6 +518,9 @@ static void test_open_close_socket(void **state)
 	assert_int_equal(fk.umem_cfg.comp_size, NUM_DESCS);
 	assert_true(fk.umem_cfg.flags & XDP_UMEM_UNALIGNED_CHUNK_FLAG);
 #endif
+	/* The kernel gets the chunks (16, a base page apart), which fill the region exactly. */
+	assert_int_equal(fk.umem_size, 2 * NUM_DESCS * mem_get_base_page_size());
+	assert_int_equal(fk.umem_size, xsk->umem.pool.region.size);
 	assert_int_equal(fk.sock_cfg.rx_size, NUM_DESCS);
 	assert_int_equal(fk.sock_cfg.tx_size, NUM_DESCS);
 	assert_int_equal(fk.sock_cfg.xdp_flags, XDP_FLAGS_DRV_MODE);
@@ -731,6 +746,142 @@ static void test_open_umem_hint(void **state)
 	fk.umem_error = ENOMEM;
 	assert_null(xdp_open_socket(&cfg));
 	assert_int_equal(fk.umem_alive, 0);
+}
+
+static int saved_stderr = -1;
+static int stderr_pipe[2];
+
+/* Redirect stderr to a pipe: the setup errors and hints are printed there, not logged. */
+static void stderr_capture_begin(void)
+{
+	fflush(stderr);
+	assert_int_equal(pipe(stderr_pipe), 0);
+	saved_stderr = dup(STDERR_FILENO);
+	assert_true(saved_stderr >= 0);
+	assert_true(dup2(stderr_pipe[1], STDERR_FILENO) >= 0);
+}
+
+/* Restore stderr and return what was printed since stderr_capture_begin(), in buf. */
+static void stderr_capture_end(char *buf, size_t len)
+{
+	ssize_t n;
+
+	fflush(stderr);
+	assert_true(dup2(saved_stderr, STDERR_FILENO) >= 0);
+	close(saved_stderr);
+	close(stderr_pipe[1]);
+	n = read(stderr_pipe[0], buf, len - 1);
+	close(stderr_pipe[0]);
+	buf[n > 0 ? n : 0] = '\0';
+}
+
+static void test_open_huge_pages(void **state)
+{
+	static const size_t huge_sizes[] = {(size_t)2 << 20};
+	const struct test_mmap_stats *mst = test_mmap_stats();
+	const size_t huge = (size_t)2 << 20;
+	struct xdp_config cfg = make_config();
+	struct xdp_socket *xsk;
+	char err[1024];
+
+	(void)state;
+
+	test_set_huge_page_sizes(huge_sizes, 1);
+	test_set_simulate_hugetlb(true);
+	test_reset_mmap_stats();
+
+	/* The UMEM is backed by huge pages of the configured size, rounded up to whole pages. */
+	cfg.mem_cfg.page_size = huge;
+	xsk = xdp_open_socket(&cfg);
+	assert_non_null(xsk);
+	assert_true(mst->last_mmap_flags & MAP_HUGETLB);
+	assert_int_equal(xsk->umem.pool.cfg.page_size, huge);
+	assert_int_equal(xsk->umem.pool.region.size, huge);
+	assert_int_equal((uintptr_t)xsk->umem.pool.region.addr % huge, 0);
+	/*
+	 * The kernel gets the chunks (16 x 2 KiB), not the whole page: it would pin, map and
+	 * account the unused rest of it.
+	 */
+	assert_int_equal(fk.umem_size, 2 * NUM_DESCS * CHUNK_SIZE);
+	assert_true(fk.umem_size < huge);
+	/* The chunk geometry does not depend on the page size. */
+	assert_int_equal(xsk->umem.pool.chunk_stride, CHUNK_SIZE);
+	/* The backing is recorded in the log file, not printed on the console. */
+	assert_int_equal(lg.infos, 1);
+	assert_string_equal(
+		lg.last_info,
+		"AF_XDP UMEM fake0/2: 32768 bytes in 1 pages of 2097152 bytes (hugetlb)\n");
+	xdp_close_socket(xsk, cfg.interface, cfg.skb_mode);
+	assert_nothing_leaked();
+	assert_int_equal(mst->mapped_bytes, 0);
+
+	/* Not enough huge pages (ENOMEM): hint, nothing left, no UMEM line in the log. */
+	setup(NULL);
+	test_set_mmap_failure(ENOMEM);
+	stderr_capture_begin();
+	assert_null(xdp_open_socket(&cfg));
+	stderr_capture_end(err, sizeof(err));
+	assert_nothing_leaked();
+	assert_non_null(strstr(err, "mem_pool_create() failed"));
+	assert_non_null(strstr(err,
+			       "Not enough free huge pages of 2048 kB for the UMEM (1 needed): "
+			       "check /sys/kernel/mm/hugepages/hugepages-2048kB/free_hugepages"));
+	/* Another error of the huge page allocation: no such hint. */
+	test_set_mmap_failure(EINVAL);
+	stderr_capture_begin();
+	assert_null(xdp_open_socket(&cfg));
+	stderr_capture_end(err, sizeof(err));
+	assert_nothing_leaked();
+	assert_non_null(strstr(err, "mem_pool_create() failed"));
+	assert_null(strstr(err, "huge pages"));
+	test_set_mmap_failure(-1);
+	assert_int_equal(lg.infos, 0);
+
+	/* A page size the system does not support is refused before anything is mapped. */
+	setup(NULL);
+	test_reset_mmap_stats();
+	cfg.mem_cfg.page_size = huge * 2;
+	assert_null(xdp_open_socket(&cfg));
+	assert_nothing_leaked();
+	assert_int_equal(mst->mmap_calls, 0);
+	cfg.mem_cfg.page_size = huge;
+
+	/* The kernel cannot pin the huge pages (ZONE_MOVABLE / CMA): hint, nothing left. */
+	setup(NULL);
+	fk.umem_error = ENOMEM;
+	stderr_capture_begin();
+	assert_null(xdp_open_socket(&cfg));
+	stderr_capture_end(err, sizeof(err));
+	assert_nothing_leaked();
+	assert_int_equal(mst->mapped_bytes, 0);
+	assert_non_null(strstr(err, "The kernel could not pin the huge pages of 2048 kB"));
+	/* Any other error of the kernel gets no such hint. */
+	setup(NULL);
+	fk.umem_error = EINVAL;
+	stderr_capture_begin();
+	assert_null(xdp_open_socket(&cfg));
+	stderr_capture_end(err, sizeof(err));
+	assert_nothing_leaked();
+	assert_int_equal(mst->mapped_bytes, 0);
+	assert_null(strstr(err, "pin the huge pages"));
+
+	/* Base pages get none of the huge page hints and are excluded from THP. */
+	setup(NULL);
+	test_reset_mmap_stats();
+	cfg = make_config();
+	fk.umem_error = ENOMEM;
+	stderr_capture_begin();
+	assert_null(xdp_open_socket(&cfg));
+	stderr_capture_end(err, sizeof(err));
+	assert_null(strstr(err, "huge pages"));
+	setup(NULL);
+	xsk = xdp_open_socket(&cfg);
+	assert_non_null(xsk);
+	assert_false(mst->last_mmap_flags & MAP_HUGETLB);
+	assert_int_equal(mst->last_madvise_advice, MADV_NOHUGEPAGE);
+	assert_non_null(strstr(lg.last_info, "(base pages)"));
+	xdp_close_socket(xsk, cfg.interface, cfg.skb_mode);
+	assert_int_equal(mst->mapped_bytes, 0);
 }
 
 static void test_open_bind_hint(void **state)
@@ -1730,7 +1881,22 @@ static void test_buffer_data_size(void **state)
 	mem_pool_destroy(&xsk.umem.pool);
 }
 
-#define T(fn) cmocka_unit_test_setup(fn, setup)
+/*
+ * The state of the memory wrappers outlives a test: restore it even if an assertion of the test
+ * failed, so that a failure does not turn into failures of the tests that follow.
+ */
+static int teardown(void __unused **state)
+{
+	test_set_mmap_failure(-1);
+	test_set_madvise_failure(-1);
+	test_set_simulate_hugetlb(false);
+	test_set_huge_page_sizes(NULL, 0);
+	test_reset_mmap_stats();
+
+	return 0;
+}
+
+#define T(fn) cmocka_unit_test_setup_teardown(fn, setup, teardown)
 
 int main(void)
 {
@@ -1741,6 +1907,7 @@ int main(void)
 		T(test_open_invalid_arguments),
 		T(test_open_failures_unwind),
 		T(test_open_umem_hint),
+		T(test_open_huge_pages),
 		T(test_open_bind_hint),
 		T(test_open_busy_poll_ok),
 #if defined(HAVE_XDP_TX_TIME) || defined(TX_TIMESTAMP)

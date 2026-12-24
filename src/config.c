@@ -158,6 +158,53 @@ static bool config_check_num_descs(const char *key, size_t value)
 	return false;
 }
 
+/*
+ * Check of MemPageSize when it is parsed, which is not one of the UMEM sizing options: a page size
+ * is a power of 2. Whether the system supports it is checked for AF_XDP classes only, by
+ * config_check_page_size_supported(): the option is ignored for AF_PACKET, and a profile shared by
+ * several systems must not fail on one that has no such size for a class that does not use it.
+ */
+static bool config_check_page_size(const char *key, size_t value)
+{
+	char buf[32];
+
+	if (mem_is_power_of_two(value))
+		return true;
+
+	mem_format_size(value, buf, sizeof(buf));
+	fprintf(stderr, "The value for '%s' (%s) is invalid: it must be a power of 2, e.g. 2MiB!\n",
+		key, buf);
+	return false;
+}
+
+/*
+ * Check that the system supports the page size of MemPageSize. The UMEM is backed by base pages or
+ * by huge pages of exactly this size, which the kernel has to support. Whether enough huge pages
+ * are reserved is only known when they are allocated. E.g. "The value for 'TsnHighMemPageSize'
+ * (4MiB) is not supported! Supported page sizes: 4KiB 2MiB 1GiB".
+ */
+static bool config_check_page_size_supported(const char *key, size_t value)
+{
+	size_t sizes[MEM_MAX_PAGE_SIZES], num_sizes, i;
+	char buf[32];
+
+	if (mem_page_size_is_supported(value))
+		return true;
+
+	mem_format_size(value, buf, sizeof(buf));
+	fprintf(stderr, "The value for '%s' (%s) is not supported! Supported page sizes:", key,
+		buf);
+
+	num_sizes = mem_get_supported_page_sizes(sizes, ARRAY_SIZE(sizes));
+	for (i = 0; i < num_sizes; i++) {
+		mem_format_size(sizes[i], buf, sizeof(buf));
+		fprintf(stderr, " %s", buf);
+	}
+	fprintf(stderr, "\n");
+
+	return false;
+}
+
 static const struct config_class_option class_options[] = {
 	CLASS_OPTION("Enabled", enabled, CONFIG_TYPE_BOOL, TC_ALL),
 	CLASS_OPTION("SocketType", socket_type, CONFIG_TYPE_SOCKET_TYPE, TC_ALL),
@@ -169,7 +216,9 @@ static const struct config_class_option class_options[] = {
 	CLASS_OPTION("XdpBusyPollMode", xdp_busy_poll_mode, CONFIG_TYPE_BOOL, TC_XDP),
 	CLASS_OPTION("TxTimeStampEnabled", tx_hwtstamp_enabled, CONFIG_TYPE_BOOL, TC_XDP),
 
-	/* AF_XDP UMEM options: the sizing options, then XdpUnalignedMode, which is not one of them
+	/*
+	 * AF_XDP UMEM options: the sizing options, then XdpUnalignedMode and MemPageSize, which are
+	 * not part of them
 	 */
 	CLASS_CHECKED_OPTION("MemChunkSize", mem_chunk_size, CONFIG_TYPE_MEM_SIZE, TC_XDP,
 			     config_check_chunk_size),
@@ -188,6 +237,8 @@ static const struct config_class_option class_options[] = {
 	CLASS_CHECKED_OPTION("XdpNumCompDescs", xdp_num_comp_descs, CONFIG_TYPE_SIZE, TC_XDP,
 			     config_check_num_descs),
 	CLASS_OPTION("XdpUnalignedMode", xdp_unaligned_mode, CONFIG_TYPE_BOOL, TC_XDP),
+	CLASS_CHECKED_OPTION("MemPageSize", mem_page_size, CONFIG_TYPE_MEM_SIZE, TC_XDP,
+			     config_check_page_size),
 
 	/* TxTime options */
 	CLASS_OPTION("TxTimeEnabled", tx_time_enabled, CONFIG_TYPE_BOOL, TC_TXTIME),
@@ -1023,12 +1074,17 @@ static void config_print_value(const struct config_app_option *opt, const void *
 	}
 	case CONFIG_TYPE_MEM_SIZE: {
 		size_t value = *(size_t *)(base + opt->offset);
+		char buf[32];
 
-		/* In KiB, as the option takes it: the parser only accepts multiples of 1 KiB. */
-		if (value == CONFIG_MEM_UNSET)
-			printf("Not set (the default UMEM sizing applies)\n");
-		else
-			printf("%zuKiB\n", value / 1024);
+		/* With the largest unit that divides it, as the option takes it: 4KiB, 1GiB. */
+		if (value == CONFIG_MEM_UNSET) {
+			printf("Not set (%s)\n", opt->check == config_check_page_size
+							 ? "the base page size applies"
+							 : "the default UMEM sizing applies");
+		} else {
+			mem_format_size(value, buf, sizeof(buf));
+			printf("%s\n", buf);
+		}
 		break;
 	}
 	case CONFIG_TYPE_INTERFACE: {
@@ -1267,8 +1323,13 @@ int config_resolve_xdp_mem(const struct traffic_class_config *tc_config,
 	mem_config->xdp_unaligned_mode = tc_config->xdp_unaligned_mode;
 	mem_config->tx_metadata_len = config_xdp_tx_metadata_len(tc_config);
 
-	/* The UMEM is backed by base pages, the page size is not configurable yet. */
-	mem_config->page_size = mem_get_base_page_size();
+	/*
+	 * The page size is not a sizing option: it applies to the default sizing as well. Unset, it
+	 * is the base page size, so unset and an explicit base page size are the same.
+	 */
+	mem_config->page_size = tc_config->mem_page_size == CONFIG_MEM_UNSET
+					? mem_get_base_page_size()
+					: tc_config->mem_page_size;
 
 	/*
 	 * Every Rx chunk is put into the Fill ring once, when the socket is created, and every
@@ -1590,6 +1651,8 @@ int config_set_defaults(bool mirror_enabled)
 		conf->xdp_num_rx_descs = CONFIG_MEM_UNSET;
 		conf->xdp_num_tx_descs = CONFIG_MEM_UNSET;
 		conf->xdp_num_comp_descs = CONFIG_MEM_UNSET;
+		/* Not a sizing option: unset, the base page size applies */
+		conf->mem_page_size = CONFIG_MEM_UNSET;
 	}
 
 	/* Logging */
@@ -1829,6 +1892,14 @@ static bool config_sanity_check_mem_sizing(const struct traffic_class_config *co
  */
 static bool config_sanity_check_af_xdp(const struct traffic_class_config *conf, const char *name)
 {
+	if (conf->mem_page_size != CONFIG_MEM_UNSET) {
+		char key[64];
+
+		snprintf(key, sizeof(key), "%sMemPageSize", name);
+		if (!config_check_page_size_supported(key, conf->mem_page_size))
+			return false;
+	}
+
 	if (conf->xdp_skb_mode && conf->xdp_zc_mode) {
 		fprintf(stderr,
 			"%sXdpSkbMode and %sXdpZcMode are mutually exclusive (generic XDP has no "

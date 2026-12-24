@@ -475,15 +475,18 @@ static void test_invalid_socket_type(void __unused **state)
 
 /*
  * Every option type has to print: the defaults set all of them, including the size options. The
- * UMEM sizing options print as not set, then with their values once set.
+ * UMEM options print as not set, then with their values once set.
  */
 static void test_print_values(void __unused **state)
 {
 	assert_int_equal(config_set_defaults(false), 0);
+	/* Only the active classes are printed. */
+	assert_int_equal(load_config("TsnHighEnabled: true\n"), 0);
 	config_print_values();
 	assert_int_equal(load_config("TsnHighEnabled: true\n"
 				     "TsnHighMemChunkSize: 2KiB\n"
-				     "TsnHighMemBufferHeadroom: 64\n"),
+				     "TsnHighMemBufferHeadroom: 64\n"
+				     "TsnHighMemPageSize: 4KiB\n"),
 			 0);
 	config_print_values();
 }
@@ -555,8 +558,8 @@ static int load_optz(const char *cls, const char *opt, size_t val)
 {
 	char num[32];
 
-	/* MemChunkSize and MemChunkAlignment need a unit, the other options take plain numbers. */
-	if (!strncmp(opt, "MemChunk", strlen("MemChunk"))) {
+	/* The size options need a unit, the others take plain numbers. */
+	if (!strncmp(opt, "MemChunk", strlen("MemChunk")) || !strcmp(opt, "MemPageSize")) {
 		assert_int_equal(val % 1024, 0);
 		snprintf(num, sizeof(num), "%zuKiB", val / 1024);
 	} else {
@@ -1074,8 +1077,10 @@ static void test_mem_resolve_all_branches(void __unused **state)
 	/* Default sizing */
 	memset(&conf, 0, sizeof(conf));
 	unset_sizing(&conf);
+	conf.mem_page_size = CONFIG_MEM_UNSET;
 	assert_int_equal(config_resolve_xdp_mem(&conf, &r), 0);
 	assert_int_equal(r.chunk_size, MEM_DEFAULT_CHUNK_SIZE);
+	/* MemPageSize unset: the base page size. */
 	assert_int_equal(r.page_size, mem_get_base_page_size());
 	assert_int_equal(r.num_chunks, MEM_DEFAULT_NUM_CHUNKS);
 	assert_int_equal(r.chunk_alignment, MEM_DEFAULT_CHUNK_ALIGNMENT);
@@ -1129,11 +1134,14 @@ static void test_mem_resolve_all_branches(void __unused **state)
 	assert_int_equal(r.num_chunks, 1023);
 	assert_int_equal(r.xdp_num_fill_descs, 1024);
 
-	/* XdpUnalignedMode is independent of the sizing. */
+	/* XdpUnalignedMode and MemPageSize are independent of the sizing. */
 	conf.mem_num_chunks = 1056;
 	conf.xdp_unaligned_mode = true;
+	conf.mem_page_size = (size_t)2 << 20;
 	assert_int_equal(config_resolve_xdp_mem(&conf, &r), 0);
 	assert_true(r.xdp_unaligned_mode);
+	assert_int_equal(r.page_size, (size_t)2 << 20);
+	conf.mem_page_size = CONFIG_MEM_UNSET;
 	conf.mem_chunk_size = CONFIG_MEM_UNSET;
 	conf.mem_num_chunks = CONFIG_MEM_UNSET;
 	conf.mem_chunk_alignment = CONFIG_MEM_UNSET;
@@ -1206,6 +1214,7 @@ static void test_mem_af_packet_ignores_options(void __unused **state)
 		assert_int_equal(load_opt(c, "XdpUnalignedMode", "true"), 0);
 		assert_int_equal(load_optz(c, "MemBufferHeadroom", 64), 0);
 		assert_int_equal(load_optz(c, "XdpNumTxDescs", 16), 0);
+		assert_int_equal(load_optz(c, "MemPageSize", mem_get_base_page_size()), 0);
 		assert_true(config_sanity_check(false));
 
 		/* The same partial set is rejected with AF_XDP. */
@@ -1219,6 +1228,116 @@ static void test_mem_af_packet_ignores_options(void __unused **state)
 	assert_int_equal(load_opt("UdpLow", "MemChunkSize", "2KiB"), -ENOENT);
 	assert_int_equal(load_opt("Dcp", "MemBufferHeadroom", "64"), -ENOENT);
 	assert_int_equal(load_opt("UdpHigh", "XdpUnalignedMode", "true"), -ENOENT);
+	assert_int_equal(load_opt("Lldp", "MemPageSize", "2MiB"), -ENOENT);
+	assert_int_equal(load_opt("UdpLow", "MemPageSize", "4KiB"), -ENOENT);
+}
+
+/*
+ * MemPageSize: unset means the base page size, a value has to be a page size the system supports
+ * (the base page size or a huge page size listed in sysfs), and it does not change the limits of
+ * the chunk size and alignment, which stay at the base page size.
+ */
+static void test_mem_page_size(void __unused **state)
+{
+	/* A system with 2 MiB and 1 GiB pages, as listed in /sys/kernel/mm/hugepages. */
+	static const size_t huge_sizes[] = {(size_t)2 << 20, (size_t)1 << 30};
+	const enum stat_frame_type types[] = {TSN_HIGH_FRAME_TYPE, TSN_LOW_FRAME_TYPE,
+					      RTC_FRAME_TYPE, RTA_FRAME_TYPE, GENERICL2_FRAME_TYPE};
+	static const struct {
+		const char *s;
+		size_t v;
+	} ok[] = {
+		{"2MiB", (size_t)2 << 20}, {"1GiB", (size_t)1 << 30}, {"2048KiB", (size_t)2 << 20}};
+	const size_t page = mem_get_base_page_size();
+	size_t i, j;
+
+	test_set_huge_page_sizes(huge_sizes, ARRAY_SIZE(huge_sizes));
+
+	for (i = 0; i < NUM_XDP; i++) {
+		const struct traffic_class_config *conf = &app_config.classes[types[i]];
+		const char *c = xdp_classes[i];
+		struct xdp_mem_config r;
+
+		/* Without the option the base page size is used, deterministically. */
+		fresh(false, c);
+		assert_int_equal(conf->mem_page_size, CONFIG_MEM_UNSET);
+		assert_int_equal(config_resolve_xdp_mem(conf, &r), 0);
+		assert_int_equal(r.page_size, page);
+
+		/* The base page size and the huge page sizes. */
+		assert_int_equal(load_optz(c, "MemPageSize", page), 0);
+		assert_true(config_sanity_check(false));
+		assert_int_equal(config_resolve_xdp_mem(conf, &r), 0);
+		assert_int_equal(r.page_size, page);
+		for (j = 0; j < ARRAY_SIZE(ok); j++) {
+			assert_int_equal(load_opt(c, "MemPageSize", ok[j].s), 0);
+			assert_int_equal(conf->mem_page_size, ok[j].v);
+			assert_true(config_sanity_check(false));
+			assert_int_equal(config_resolve_xdp_mem(conf, &r), 0);
+			assert_int_equal(r.page_size, ok[j].v);
+		}
+
+		/* Independent of the sizing options: with the default one and with a full one. */
+		assert_int_equal(load_opt(c, "MemPageSize", "2MiB"), 0);
+		assert_int_equal(load_sizing(c, &default_sizing), 0);
+		assert_true(config_sanity_check(false));
+		assert_int_equal(config_resolve_xdp_mem(conf, &r), 0);
+		assert_int_equal(r.page_size, (size_t)2 << 20);
+		assert_int_equal(r.chunk_size, default_sizing.chunk);
+
+		/* Huge pages do not lift the chunk limits: those stay at the base page size. */
+		assert_int_equal(load_optz(c, "MemChunkSize", page * 2), -EINVAL);
+		assert_int_equal(load_optz(c, "MemChunkAlignment", page * 2), -EINVAL);
+		assert_int_equal(conf->mem_chunk_size, default_sizing.chunk);
+		assert_int_equal(conf->mem_chunk_alignment, default_sizing.alignment);
+
+		/*
+		 * A value which is not a power of 2, or not a size, is rejected when it is parsed,
+		 * and is not stored.
+		 */
+		assert_int_equal(load_optz(c, "MemPageSize", 0), -EINVAL);
+		assert_int_equal(load_opt(c, "MemPageSize", "3MiB"), -EINVAL);
+		assert_int_equal(load_opt(c, "MemPageSize", "-2MiB"), -EINVAL);
+		assert_int_equal(load_opt(c, "MemPageSize", "2M"), -EINVAL);
+		assert_int_equal(load_opt(c, "MemPageSize", "2097152"), -EINVAL);
+		assert_int_equal(conf->mem_page_size, (size_t)2 << 20);
+
+		/*
+		 * A power of 2 the system has no pages of, or one below the base page size, is
+		 * parsed but not supported: the AF_XDP sanity check rejects it.
+		 */
+		assert_int_equal(load_opt(c, "MemPageSize", "4MiB"), 0);
+		assert_false(config_sanity_check(false));
+		assert_int_equal(load_opt(c, "MemPageSize", "8GiB"), 0);
+		assert_false(config_sanity_check(false));
+		assert_int_equal(load_optz(c, "MemPageSize", page * 2), 0);
+		assert_false(config_sanity_check(false));
+		assert_int_equal(load_optz(c, "MemPageSize", page / 2), 0);
+		assert_false(config_sanity_check(false));
+
+		/*
+		 * The option is ignored for AF_PACKET, which is not checked against the system: a
+		 * profile shared by several systems loads where the class does not use the size.
+		 */
+		assert_int_equal(load_opt(c, "MemPageSize", "4MiB"), 0);
+		assert_int_equal(load_opt(c, "SocketType", "AF_PACKET"), 0);
+		assert_true(config_sanity_check(false));
+		assert_int_equal(load_opt(c, "SocketType", "AF_XDP"), 0);
+		assert_false(config_sanity_check(false));
+		assert_int_equal(load_opt(c, "MemPageSize", "2MiB"), 0);
+		assert_true(config_sanity_check(false));
+	}
+
+	/* Without huge pages in sysfs only the base page size is left. */
+	test_set_huge_page_sizes(huge_sizes, 0);
+	fresh(false, "TsnHigh");
+	assert_int_equal(load_opt("TsnHigh", "MemPageSize", "2MiB"), 0);
+	assert_false(config_sanity_check(false));
+	assert_int_equal(load_optz("TsnHigh", "MemPageSize", page), 0);
+	assert_true(config_sanity_check(false));
+
+	test_set_huge_page_sizes(NULL, 0);
+	fresh_done();
 }
 
 /*
@@ -1371,7 +1490,16 @@ static void test_mem_simulated_page_sizes(void __unused **state)
 		config_resolve_xdp_mem(&app_config.classes[TSN_HIGH_FRAME_TYPE], &r);
 		assert_int_equal(r.chunk_size, MEM_DEFAULT_CHUNK_SIZE);
 		assert_int_equal(r.chunk_alignment, MEM_DEFAULT_CHUNK_ALIGNMENT);
+		/* The UMEM is backed by pages of the simulated base page size. */
+		assert_int_equal(r.page_size, page);
 		assert_true(config_sanity_check(false));
+		assert_int_equal(load_optz("TsnHigh", "MemPageSize", page), 0);
+		/* Only the base page size of the system is supported, not twice or half of it. */
+		assert_int_equal(load_optz("TsnHigh", "MemPageSize", page * 2), 0);
+		assert_false(config_sanity_check(false));
+		assert_int_equal(load_optz("TsnHigh", "MemPageSize", page / 2), 0);
+		assert_false(config_sanity_check(false));
+		assert_int_equal(load_optz("TsnHigh", "MemPageSize", page), 0);
 
 		/* Chunk sizes from the minimum to the page size, powers of 2 only, when parsed. */
 		s.chunk = page / 2;
@@ -1634,6 +1762,7 @@ int main(void)
 		cmocka_unit_test_setup_teardown(test_mem_negative_sizes_rejected, setup, teardown),
 		cmocka_unit_test_setup_teardown(test_mem_resolve_all_branches, setup, teardown),
 		cmocka_unit_test_setup_teardown(test_mem_size_parser, setup, teardown),
+		cmocka_unit_test_setup_teardown(test_mem_page_size, setup, teardown),
 		cmocka_unit_test_setup_teardown(test_mem_af_packet_ignores_options, setup,
 						teardown),
 		cmocka_unit_test_setup_teardown(test_mem_tx_metadata_len, setup, teardown),

@@ -324,6 +324,56 @@ static void xdp_bind_hint(int ret, const struct xdp_config *xdp_cfg)
 		xdp_cfg->mem_cfg.chunk_size, xdp_cfg->mem_cfg.buffer_headroom, xdp_cfg->interface);
 }
 
+/* Number of pages of the configured size the UMEM of this configuration occupies. */
+static size_t xdp_umem_num_pages(const struct mem_pool_config *mem_cfg)
+{
+	size_t chunks = mem_cfg->num_rx_chunks + mem_cfg->num_tx_chunks;
+
+	/* The distance between two chunks is the chunk alignment. */
+	return (chunks * mem_cfg->chunk_alignment + mem_cfg->page_size - 1) / mem_cfg->page_size;
+}
+
+static void xdp_huge_page_hint(int ret, const struct xdp_config *xdp_cfg, bool pinning)
+{
+	const size_t page_kb = xdp_cfg->mem_cfg.page_size / 1024;
+
+	if (!mem_page_size_is_huge(xdp_cfg->mem_cfg.page_size) || ret != -ENOMEM)
+		return;
+
+	if (pinning) {
+		/*
+		 * AF_XDP pins the UMEM for its whole lifetime (FOLL_LONGTERM). Pages in
+		 * ZONE_MOVABLE or in a CMA area (e.g. reserved with hugetlb_cma=) cannot be pinned
+		 * like that; the kernel tries to migrate them first and fails if there is no other
+		 * huge page. This is only one possible cause of -ENOMEM: the kernel may also be
+		 * short of memory for the rings and the per chunk bookkeeping.
+		 */
+		fprintf(stderr,
+			"The kernel could not pin the huge pages of %zu kB of the UMEM: it may be "
+			"that huge pages in ZONE_MOVABLE or in a CMA area cannot be pinned long "
+			"term, or that the kernel is short of memory!\n",
+			page_kb);
+		return;
+	}
+
+	/* The page size itself is supported, the configuration sanity check made sure of it. */
+	fprintf(stderr,
+		"Not enough free huge pages of %zu kB for the UMEM (%zu needed): check "
+		"%s/hugepages-%zukB/free_hugepages and the pools of the NUMA nodes!\n",
+		page_kb, xdp_umem_num_pages(&xdp_cfg->mem_cfg), MEM_HUGEPAGES_SYSFS, page_kb);
+}
+
+/*
+ * The size of the UMEM registered with the kernel: the part of the region that holds the chunks.
+ * The region is rounded up to whole pages (a whole page of 1 GiB for 32 MiB of chunks) and stays
+ * mapped as their backing, but the kernel pins, maps and accounts all it is given and keeps
+ * bookkeeping for every chunk in it: it must not get the unused rest.
+ */
+static size_t xdp_umem_size(const struct mem_pool *pool)
+{
+	return MEM_ALIGN_UP(pool->total_chunks * pool->chunk_stride, mem_get_base_page_size());
+}
+
 static int xdp_umem_create(struct xdp_socket *xsk, const struct xdp_config *xdp_cfg)
 {
 	uint32_t umem_flags = 0;
@@ -333,6 +383,8 @@ static int xdp_umem_create(struct xdp_socket *xsk, const struct xdp_config *xdp_
 	ret = mem_pool_create(&xsk->umem.pool, &xdp_cfg->mem_cfg);
 	if (ret) {
 		fprintf(stderr, "mem_pool_create() failed: %s\n", strerror(-ret));
+		/* Diagnostic only: why the huge pages could not be allocated. */
+		xdp_huge_page_hint(ret, xdp_cfg, false);
 		return ret;
 	}
 
@@ -350,7 +402,7 @@ static int xdp_umem_create(struct xdp_socket *xsk, const struct xdp_config *xdp_
 		umem_flags |= XDP_UMEM_TX_METADATA_LEN;
 
 	DECLARE_LIBXDP_OPTS(
-		xsk_umem_opts, umem_opts, .size = xsk->umem.pool.region.size,
+		xsk_umem_opts, umem_opts, .size = xdp_umem_size(&xsk->umem.pool),
 		.fill_size = xdp_cfg->num_fill_descs, .comp_size = xdp_cfg->num_comp_descs,
 		.frame_size = xdp_cfg->mem_cfg.chunk_size,
 		.frame_headroom = xdp_cfg->mem_cfg.buffer_headroom,
@@ -369,6 +421,7 @@ static int xdp_umem_create(struct xdp_socket *xsk, const struct xdp_config *xdp_
 		 * chunk size (not checked when the configuration is loaded). Other errors: silent.
 		 */
 		xdp_umem_hint(ret, xdp_cfg);
+		xdp_huge_page_hint(ret, xdp_cfg, true);
 		goto err;
 	}
 #else
@@ -381,7 +434,8 @@ static int xdp_umem_create(struct xdp_socket *xsk, const struct xdp_config *xdp_
 	};
 
 	ret = xsk_umem__create(&xsk->umem.umem, xsk->umem.pool.region.addr,
-			       xsk->umem.pool.region.size, &xsk->umem.fq, &xsk->umem.cq, &umem_cfg);
+			       xdp_umem_size(&xsk->umem.pool), &xsk->umem.fq, &xsk->umem.cq,
+			       &umem_cfg);
 	if (ret) {
 		fprintf(stderr, "xsk_umem__create() failed: %s\n", strerror(-ret));
 		/*
@@ -390,9 +444,17 @@ static int xdp_umem_create(struct xdp_socket *xsk, const struct xdp_config *xdp_
 		 * chunk size (not checked when the configuration is loaded). Other errors: silent.
 		 */
 		xdp_umem_hint(ret, xdp_cfg);
+		xdp_huge_page_hint(ret, xdp_cfg, true);
 		goto err;
 	}
 #endif
+
+	/* Not on the console: recorded in the log file with the statistics of the run. */
+	log_message(LOG_LEVEL_INFO, "AF_XDP UMEM %s/%d: %zu bytes in %zu pages of %zu bytes (%s)\n",
+		    xdp_cfg->interface, xdp_cfg->queue, xdp_umem_size(&xsk->umem.pool),
+		    xsk->umem.pool.region.size / xsk->umem.pool.cfg.page_size,
+		    xsk->umem.pool.cfg.page_size,
+		    mem_page_size_is_huge(xsk->umem.pool.cfg.page_size) ? "hugetlb" : "base pages");
 
 	xsk->tx_time_mode = xdp_cfg->tx_time_mode;
 	xsk->tx_hwtstamp_mode = xdp_cfg->tx_hwtstamp_mode;

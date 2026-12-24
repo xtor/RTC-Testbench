@@ -157,6 +157,14 @@ Possible parameters include:
      - Enable the AF_XDP unaligned mode (``XDP_UMEM_UNALIGNED_CHUNK_FLAG``). Only AF_XDP traffic
        classes (default ``false``). Independent of the sizing options.
 
+   * - <Class>MemPageSize (Size)
+     - Size of the pages the UMEM is made of, with one of the units ``KiB``, ``MiB`` or ``GiB``
+       (e.g. ``2MiB``). Must be the base page size or a huge page size the system supports (e.g.
+       ``4KiB``, ``2MiB`` or ``1GiB``). Not set: the base page size, so the UMEM is made of base
+       pages, also when transparent huge pages are enabled. A huge page size maps the UMEM from the
+       hugetlbfs pool of that size. Only AF_XDP traffic classes. Independent of the sizing options,
+       see :ref:`umem_page_size`.
+
    * - <Class>TxTimeEnabled (Boolean)
      - Use Tx Launch Time for all transmitted frames (requires ETF Qdisc). Only valid for TsnHigh,
        TsnLow and GenericL2. In combination with ``AF_XDP`` it requires libxdp >= v1.5.0 and Linux
@@ -446,8 +454,9 @@ The UMEM of an AF_XDP traffic class is sized in one of two ways:
   another one. A configuration with only some of them is rejected and the missing ones are
   printed.
 
-``XdpUnalignedMode`` selects a mode, not a size: it can be set with either. The options do not
-apply to ``AF_PACKET``: they are ignored.
+``XdpUnalignedMode`` selects a mode and ``MemPageSize`` the pages of the UMEM (see :ref:`Page size
+of the UMEM <umem_page_size>`), not a size of the layout: they can be set with either. The options
+do not apply to ``AF_PACKET``: they are ignored.
 
 The UMEM holds ``MemNumChunks`` chunks, every one ``MemChunkAlignment`` bytes apart: it takes
 ``MemNumChunks x MemChunkAlignment`` bytes, ``MemNumChunks x MemChunkSize`` when the alignment is
@@ -545,6 +554,54 @@ MTU and is not checked at load time either: binding the socket fails with ``EINV
 printed. The limit does not apply to the copy and skb modes. The options apply to the zero-copy,
 the copy and the skb (generic XDP) modes alike; in the last two the kernel copies frames into and
 out of the chunks of the same UMEM.
+
+.. _umem_page_size:
+
+Page size of the UMEM
+^^^^^^^^^^^^^^^^^^^^^
+
+``MemPageSize`` selects the pages the UMEM of an ``AF_XDP`` class is made of. The backing is
+deterministic, it does not depend on the transparent huge page (THP) policy of the system:
+
+- Not set, or the base page size (e.g. 4 KiB): base pages. The UMEM is excluded from THP
+  (``MADV_NOHUGEPAGE``), so it consists of base pages also when
+  ``/sys/kernel/mm/transparent_hugepage/enabled`` is ``always``.
+- A huge page size: huge pages of exactly that size from the hugetlbfs pool (``MAP_HUGETLB``).
+
+Only the page sizes the kernel supports are accepted: the base page size and the huge page sizes
+the kernel lists in ``/sys/kernel/mm/hugepages/hugepages-<size>kB``. A value which is not a power of
+2 is rejected when it is parsed. A power of 2 which the system does not support is rejected when the
+configuration is checked, for ``AF_XDP`` classes only (the option is ignored for ``AF_PACKET``, like
+the other ``AF_XDP`` options, so a profile shared by several systems loads where the class does not
+use it). The error lists the supported sizes in the notation of the option, e.g.::
+
+  The value for 'TsnHighMemPageSize' (4MiB) is not supported! Supported page sizes: 4KiB 2MiB 1GiB
+
+A listed size only tells that the kernel can use pages of that size; whether enough of them are
+reserved is known when they are allocated.
+
+The huge pages have to be provisioned before the testbench is started, for instance with ``sysctl
+vm.nr_hugepages=<n>`` (2 MiB pages) or with ``hugepagesz=1G hugepages=<n>`` on the kernel command
+line (1 GiB pages usually cannot be allocated at run time). The pool exists per NUMA node as well
+(``/sys/devices/system/node/node<N>/hugepages/``). The pages are reserved and pre-faulted when the
+sockets are created. If the pool is too small, the start fails with a hint naming the sysfs file to
+check.
+
+The memory of the UMEM is rounded up to whole pages, per traffic class and per instance. The default
+sizing of 4096 + 4096 chunks of 4 KiB (32 MiB) takes 16 pages of 2 MiB, but a whole page of 1 GiB.
+The kernel is only given the chunks (32 MiB in this example), not the unused rest of the last page:
+that rest is not pinned, mapped for the NIC or accounted.
+
+The page size does not change the layout of the chunks: the kernel limits AF_XDP chunks to the base
+page size, so ``MemChunkSize`` and ``MemChunkAlignment`` keep their limits of the base page size. The
+kernel pins the UMEM for the lifetime of the socket. Huge pages in ``ZONE_MOVABLE`` or in a CMA area
+(e.g. reserved with ``hugetlb_cma=``) cannot be pinned like that; creating the UMEM then fails and a
+hint is printed.
+
+The size of the UMEM (the chunks) and the pages behind it are written to the ``LogFile`` when the
+socket is created (log level ``Info``): ``AF_XDP UMEM <interface>/<queue>: <size> bytes in <n> pages
+of <page size> bytes (hugetlb|base pages)``. While the testbench runs, the ``KernelPageSize`` of
+the mapping in ``/proc/<pid>/smaps`` and ``HugePages_Free`` in ``/proc/meminfo`` show the backing.
 
 Network interface configuration
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

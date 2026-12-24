@@ -122,10 +122,13 @@ add_test(NAME utils_test COMMAND utils_test)
 
 add_executable(xdp_test
   xdp_test.c
+  page_size_wrap.c
   ${CMAKE_SOURCE_DIR}/src/xdp.c
   ${CMAKE_SOURCE_DIR}/src/mem.c)
 
 # xdp.c runs against a fake libxdp / libbpf / kernel defined in the test, nothing of them is linked.
+# The UMEM is mapped through page_size_wrap.c, which can simulate huge pages and mapping failures.
+target_link_options(xdp_test PRIVATE ${PAGE_SIZE_WRAP_OPTIONS})
 target_compile_options(xdp_test PRIVATE -Wall -Wextra -Wno-sign-compare -Wshadow -std=gnu99 -Wvla -Wmissing-prototypes)
 target_compile_definitions(xdp_test PRIVATE -D_GNU_SOURCE)
 

@@ -170,8 +170,9 @@ struct traffic_class_config {
 	uint64_t burst_period_ns;
 
 	/*
-	 * AF_XDP UMEM settings. The sizing settings (all but xdp_unaligned_mode, the last one) are
-	 * CONFIG_MEM_UNSET unless the configuration sets them.
+	 * AF_XDP UMEM settings. The sizing settings (all but xdp_unaligned_mode and mem_page_size,
+	 * the last two) are CONFIG_MEM_UNSET unless the configuration sets them. So is
+	 * mem_page_size, which is not a sizing setting: the base page size applies then.
 	 */
 	size_t mem_chunk_size;
 	size_t mem_num_chunks;
@@ -182,6 +183,7 @@ struct traffic_class_config {
 	size_t xdp_num_tx_descs;
 	size_t xdp_num_comp_descs;
 	bool xdp_unaligned_mode;
+	size_t mem_page_size;
 
 	/* Traffic class settings */
 	unsigned int ether_type;
@@ -299,8 +301,8 @@ struct application_config {
 extern struct application_config app_config;
 
 /*
- * Value of a UMEM sizing setting that the configuration does not set. No option accepts it: the
- * checks run when the options are parsed reject it.
+ * Value of a UMEM setting (a sizing setting or the page size) that the configuration does not set.
+ * No option accepts it: the checks run when the options are parsed reject it.
  *
  * TODO (6.x release): evaluate whether telling the options that the configuration does not set
  * from the ones it sets is useful beyond the UMEM sizing, e.g. to tell a default from a value that
