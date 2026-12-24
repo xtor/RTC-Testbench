@@ -16,6 +16,9 @@
 /*
  * Contiguous page-aligned memory backing a pool.
  *
+ * The memory is an anonymous mapping of base pages, excluded from transparent huge pages
+ * (MADV_NOHUGEPAGE), whatever the THP policy of the system is, so the backing is deterministic.
+ *
  * Hierarchy:
  *   mem_region (PAGE_SIZE-aligned contiguous allocation)
  *    └── Chunk [0 .. num_rx_chunks + num_tx_chunks - 1]
@@ -67,7 +70,11 @@ struct mem_pool_config {
 	size_t num_rx_chunks;
 	size_t num_tx_chunks;
 	size_t chunk_size;
-	/* Required: a power of 2 not below chunk_size, there is no default. */
+	/*
+	 * Required: a power of 2 not below chunk_size and not above the base page size, there is no
+	 * default. It is the distance between chunks. The region is aligned to the base page size
+	 * only.
+	 */
 	size_t chunk_alignment;
 	size_t buffer_headroom;
 	size_t tx_metadata_len;
@@ -90,8 +97,11 @@ bool mem_is_power_of_two(size_t val);
  */
 size_t mem_get_base_page_size(void);
 
-/* alignment is required: a power of 2 not below the base page size. */
-int mem_region_alloc(struct mem_region *region, size_t size, size_t alignment);
+/*
+ * The region is aligned to the base page size and its size is rounded up to a multiple of it.
+ * Returns the negated error number of the failing system call.
+ */
+int mem_region_alloc(struct mem_region *region, size_t size);
 void mem_region_free(struct mem_region *region);
 
 int mem_pool_create(struct mem_pool *pool, const struct mem_pool_config *cfg);

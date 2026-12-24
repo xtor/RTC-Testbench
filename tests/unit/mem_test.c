@@ -9,10 +9,13 @@
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <string.h>
 #include <unistd.h>
 
 #include <linux/bpf.h>
 #include <linux/types.h>
+#include <sys/mman.h>
 
 #include <cmocka.h>
 
@@ -29,33 +32,30 @@ static void test_pow2_helpers(void **state)
 	assert_false(mem_is_power_of_two(3072));
 }
 
-static void test_region_alignment(void **state)
+static void test_region_page_rounding(void **state)
 {
 	const size_t page_size = mem_get_base_page_size();
 	struct mem_region region;
 
 	(void)state;
 
-	/* An alignment of a page rounds the size up to a page multiple. */
-	assert_int_equal(mem_region_alloc(&region, 100, page_size), 0);
+	/* The size is rounded up to a page multiple, the region is aligned to the page. */
+	assert_int_equal(mem_region_alloc(&region, 100), 0);
 	assert_non_null(region.addr);
 	assert_int_equal((uintptr_t)region.addr % page_size, 0);
 	assert_int_equal(region.size, page_size);
 	mem_region_free(&region);
 	assert_null(region.addr);
 
-	/* Alignment > page_size rounds allocation size up to alignment. */
-	assert_int_equal(mem_region_alloc(&region, 100, page_size * 2), 0);
+	/* One byte more than a page takes two pages. */
+	assert_int_equal(mem_region_alloc(&region, page_size + 1), 0);
 	assert_non_null(region.addr);
-	assert_int_equal((uintptr_t)region.addr % (page_size * 2), 0);
+	assert_int_equal((uintptr_t)region.addr % page_size, 0);
 	assert_int_equal(region.size, page_size * 2);
 	mem_region_free(&region);
 
-	/* Zero size, no alignment, non-power-of-2 alignment and sub-page alignment are rejected. */
-	assert_int_equal(mem_region_alloc(&region, 0, page_size), -EINVAL);
-	assert_int_equal(mem_region_alloc(&region, page_size, 0), -EINVAL);
-	assert_int_equal(mem_region_alloc(&region, page_size, page_size + 64), -EINVAL);
-	assert_int_equal(mem_region_alloc(&region, 128, 64), -EINVAL);
+	/* A zero size is rejected. */
+	assert_int_equal(mem_region_alloc(&region, 0), -EINVAL);
 }
 
 static void test_pool_chunk_alignment_no_page_crossing(void **state)
@@ -131,10 +131,15 @@ static void test_pool_rejects_invalid_params(void **state)
 		.chunk_size = 2048,
 		.chunk_alignment = 2048,
 	};
-	struct mem_pool_config bad_stride_wrap = {
+	struct mem_pool_config bad_alignment_above_page = {
 		.num_rx_chunks = 4,
+		.chunk_size = page_size,
+		.chunk_alignment = page_size * 2,
+	};
+	struct mem_pool_config bad_stride_wrap = {
+		.num_rx_chunks = SIZE_MAX / 2048 + 1,
 		.chunk_size = 2048,
-		.chunk_alignment = (SIZE_MAX / 2) + 1,
+		.chunk_alignment = 2048,
 	};
 	struct mem_pool pool;
 
@@ -146,6 +151,7 @@ static void test_pool_rejects_invalid_params(void **state)
 	assert_int_equal(mem_pool_create(&pool, &bad_no_align), -EINVAL);
 	assert_int_equal(mem_pool_create(&pool, &bad_small_chunk), -EINVAL);
 	assert_int_equal(mem_pool_create(&pool, &bad_headroom_wrap), -EINVAL);
+	assert_int_equal(mem_pool_create(&pool, &bad_alignment_above_page), -EINVAL);
 	assert_int_equal(mem_pool_create(&pool, &bad_count_wrap), -EOVERFLOW);
 	assert_int_equal(mem_pool_create(&pool, &bad_stride_wrap), -EOVERFLOW);
 }
@@ -166,17 +172,14 @@ static void test_region_edges(void **state)
 
 	(void)state;
 
-	assert_int_equal(mem_region_alloc(NULL, page_size, page_size), -EINVAL);
-	assert_int_equal(mem_region_alloc(&region, SIZE_MAX, page_size), -EOVERFLOW);
-	assert_int_equal(mem_region_alloc(&region, SIZE_MAX - (page_size - 1) + 1, page_size),
-			 -EOVERFLOW);
-	/* Largest size that does not overflow: posix_memalign() itself must fail. */
-	assert_int_equal(mem_region_alloc(&region, SIZE_MAX - (page_size - 1), page_size), -ENOMEM);
+	assert_int_equal(mem_region_alloc(NULL, page_size), -EINVAL);
+	assert_int_equal(mem_region_alloc(&region, SIZE_MAX), -EOVERFLOW);
+	assert_int_equal(mem_region_alloc(&region, SIZE_MAX - (page_size - 1) + 1), -EOVERFLOW);
+	/* Largest size that does not overflow: mmap() itself must fail. */
+	assert_int_equal(mem_region_alloc(&region, SIZE_MAX - (page_size - 1)), -ENOMEM);
 	assert_null(region.addr);
-	/* alignment == page_size accepted, page_size / 2 rejected */
-	assert_int_equal(mem_region_alloc(&region, 1, page_size), 0);
+	assert_int_equal(mem_region_alloc(&region, 1), 0);
 	mem_region_free(&region);
-	assert_int_equal(mem_region_alloc(&region, 1, page_size / 2), -EINVAL);
 
 	/* free of NULL / zeroed / already freed region is a no-op */
 	mem_region_free(NULL);
@@ -198,8 +201,9 @@ static void test_pool_invalid_args_and_boundaries(void **state)
 
 	cfg.chunk_size = 0;
 	assert_int_equal(mem_pool_create(&pool, &cfg), -EINVAL);
+	/* no chunks at all */
 	cfg = (struct mem_pool_config){.chunk_size = 2048, .chunk_alignment = 2048};
-	assert_int_equal(mem_pool_create(&pool, &cfg), -EINVAL); /* no chunks at all */
+	assert_int_equal(mem_pool_create(&pool, &cfg), -EINVAL);
 
 	/* Rx-only and Tx-only pools are accepted */
 	cfg = (struct mem_pool_config){
@@ -282,11 +286,14 @@ static void test_pool_overflow_and_alloc_failure(void **state)
 	cfg = (struct mem_pool_config){
 		.num_rx_chunks = SIZE_MAX / 512, .chunk_size = 512, .chunk_alignment = 512};
 	assert_int_equal(mem_pool_create(&pool, &cfg), -EOVERFLOW);
-	/* does not wrap, huge (4 PiB) -> posix_memalign() fails */
+	/* does not wrap, huge (4 PiB) -> mmap() fails */
 	cfg = (struct mem_pool_config){.num_rx_chunks = (size_t)1 << 40,
 				       .chunk_size = mem_get_base_page_size(),
 				       .chunk_alignment = mem_get_base_page_size()};
 	assert_int_equal(mem_pool_create(&pool, &cfg), -ENOMEM);
+#else
+	(void)cfg;
+	(void)pool;
 #endif
 }
 
@@ -300,18 +307,22 @@ static void test_alloc_failures(void **state)
 
 	(void)state;
 
-	/* The error number that posix_memalign() returns is passed on, negated. */
-	test_set_posix_memalign_failure(ENOMEM);
-	assert_int_equal(mem_region_alloc(&region, page_size, page_size), -ENOMEM);
+	/* mmap() fails without setting errno: -ENOMEM, otherwise the errno, negated. */
+	test_reset_mmap_stats();
+	test_set_mmap_failure(0);
+	assert_int_equal(mem_region_alloc(&region, page_size), -ENOMEM);
 	assert_int_equal(mem_pool_create(&pool, &cfg), -ENOMEM);
-	test_set_posix_memalign_failure(EINVAL);
-	assert_int_equal(mem_region_alloc(&region, page_size, page_size), -EINVAL);
+	test_set_mmap_failure(EINVAL);
+	assert_int_equal(mem_region_alloc(&region, page_size), -EINVAL);
 	assert_int_equal(mem_pool_create(&pool, &cfg), -EINVAL);
-	test_set_posix_memalign_failure(0);
+	test_set_mmap_failure(-1);
+	assert_int_equal(test_mmap_stats()->mmap_calls, 4);
+	assert_int_equal(test_mmap_stats()->mapped_bytes, 0);
 
 	/* A failed allocation leaves nothing behind: the next one works. */
 	assert_int_equal(mem_pool_create(&pool, &cfg), 0);
 	mem_pool_destroy(&pool);
+	assert_int_equal(test_mmap_stats()->mapped_bytes, 0);
 }
 
 static void test_pool_layout_and_zeroed(void **state)
@@ -519,19 +530,13 @@ static void test_pool_simulated_page_sizes(void **state)
 		assert_int_equal(pool.region.size, (5 * 2048 + page - 1) / page * page);
 		mem_pool_destroy(&pool);
 
-		/* Alignment above the page size aligns (and rounds up) the whole region. */
+		/* The alignment is not above the page size: the region is aligned to the page. */
 		cfg.chunk_size = page;
 		cfg.chunk_alignment = page * 2;
-		assert_int_equal(mem_pool_create(&pool, &cfg), 0);
-		assert_int_equal(pool.chunk_stride, page * 2);
-		assert_int_equal((uintptr_t)pool.region.addr % (page * 2), 0);
-		assert_int_equal(pool.region.size, 5 * page * 2);
-		mem_pool_destroy(&pool);
+		assert_int_equal(mem_pool_create(&pool, &cfg), -EINVAL);
 
-		/* Regions are aligned to the page size at least. */
-		assert_int_equal(mem_region_alloc(&region, 1, page / 2), -EINVAL);
-		assert_int_equal(mem_region_alloc(&region, 1, 0), -EINVAL);
-		assert_int_equal(mem_region_alloc(&region, 1, page), 0);
+		/* Regions are aligned to the page size. */
+		assert_int_equal(mem_region_alloc(&region, 1), 0);
 		assert_int_equal((uintptr_t)region.addr % page, 0);
 		assert_int_equal(region.size, page);
 		mem_region_free(&region);
@@ -541,11 +546,131 @@ static void test_pool_simulated_page_sizes(void **state)
 	assert_int_equal(mem_get_base_page_size(), (size_t)sysconf(_SC_PAGE_SIZE));
 }
 
+/* ------------------------------------------------------------------------- */
+/* Page size of the backing memory                                           */
+/* ------------------------------------------------------------------------- */
+
+#define SZ_2M ((size_t)2 << 20)
+
+static int page_size_teardown(void **state)
+{
+	(void)state;
+
+	test_set_page_size(0);
+	test_set_mmap_failure(-1);
+	test_set_madvise_failure(-1);
+	test_reset_mmap_stats();
+
+	return 0;
+}
+
+static void test_base_pages_exclude_thp(void **state)
+{
+	const size_t page = mem_get_base_page_size();
+	const struct test_mmap_stats *st = test_mmap_stats();
+	struct mem_region region;
+
+	(void)state;
+
+	test_reset_mmap_stats();
+	assert_int_equal(mem_region_alloc(&region, 3 * page + 1), 0);
+	assert_int_equal(region.size, 4 * page);
+
+	/* An anonymous mapping of base pages, which THP must not touch. */
+	assert_int_equal(st->mmap_calls, 1);
+	assert_int_equal(st->last_mmap_flags, MAP_PRIVATE | MAP_ANONYMOUS);
+	assert_int_equal(st->madvise_calls, 1);
+	assert_int_equal(st->last_madvise_advice, MADV_NOHUGEPAGE);
+	assert_ptr_equal(st->last_madvise_addr, region.addr);
+	assert_int_equal(st->last_madvise_len, region.size);
+
+	mem_region_free(&region);
+	assert_int_equal(st->mapped_bytes, 0);
+	assert_null(region.addr);
+}
+
+static void test_base_pages_madvise_errors(void **state)
+{
+	const size_t page = mem_get_base_page_size();
+	const struct test_mmap_stats *st = test_mmap_stats();
+	struct mem_region region;
+
+	(void)state;
+
+	/* EINVAL: a kernel without THP has base pages only, which is what is asked for. */
+	test_reset_mmap_stats();
+	test_set_madvise_failure(EINVAL);
+	assert_int_equal(mem_region_alloc(&region, page), 0);
+	assert_non_null(region.addr);
+	mem_region_free(&region);
+	assert_int_equal(st->mapped_bytes, 0);
+
+	/* Any other error: base pages are not guaranteed, nothing is left mapped. */
+	test_set_madvise_failure(EAGAIN);
+	assert_int_equal(mem_region_alloc(&region, page), -EAGAIN);
+	test_set_madvise_failure(ENOMEM);
+	assert_int_equal(mem_region_alloc(&region, page), -ENOMEM);
+	assert_int_equal(st->mapped_bytes, 0);
+}
+/* Value of a field (e.g. "KernelPageSize") of the mapping containing addr in /proc/self/smaps. */
+static long smaps_field(const void *addr, const char *field)
+{
+	const size_t field_len = strlen(field);
+	bool in_mapping = false;
+	char line[256];
+	long value = -1;
+	FILE *f;
+
+	f = fopen("/proc/self/smaps", "r");
+	if (!f)
+		return -1;
+
+	while (fgets(line, sizeof(line), f)) {
+		unsigned long start, end;
+
+		if (sscanf(line, "%lx-%lx ", &start, &end) == 2) {
+			if (in_mapping)
+				break;
+			in_mapping = (uintptr_t)addr >= start && (uintptr_t)addr < end;
+			continue;
+		}
+
+		if (in_mapping && !strncmp(line, field, field_len) && line[field_len] == ':') {
+			if (sscanf(line + field_len + 1, "%ld", &value) != 1)
+				value = -1;
+			break;
+		}
+	}
+
+	fclose(f);
+	return value;
+}
+
+/* The real kernel: base pages are excluded from THP, whatever the system policy is. */
+static void test_real_base_pages(void **state)
+{
+	const size_t page = mem_get_base_page_size();
+	struct mem_region region;
+	long eligible;
+
+	(void)state;
+
+	/* Large enough to hold 2 MiB aligned ranges, so THP would apply if the mapping were
+	 * eligible. */
+	assert_int_equal(mem_region_alloc(&region, 4 * SZ_2M), 0);
+	assert_int_equal(smaps_field(region.addr, "KernelPageSize"), (long)(page / 1024));
+	assert_int_equal(smaps_field(region.addr, "AnonHugePages"), 0);
+	eligible = smaps_field(region.addr, "THPeligible");
+	if (eligible >= 0)
+		assert_int_equal(eligible, 0);
+	mem_region_free(&region);
+}
+
 int main(void)
 {
 	const struct CMUnitTest tests[] = {
 		cmocka_unit_test(test_pow2_helpers),
-		cmocka_unit_test(test_region_alignment),
+		cmocka_unit_test(test_region_page_rounding),
 		cmocka_unit_test(test_pool_chunk_alignment_no_page_crossing),
 		cmocka_unit_test(test_pool_rejects_invalid_params),
 		cmocka_unit_test(test_pow2_edges),
@@ -558,6 +683,10 @@ int main(void)
 		cmocka_unit_test(test_rx_metadata_fits_before_rx_data),
 		cmocka_unit_test(test_pool_chunk_size_alignment_combinations),
 		cmocka_unit_test(test_pool_simulated_page_sizes),
+		cmocka_unit_test_teardown(test_base_pages_exclude_thp, page_size_teardown),
+		cmocka_unit_test_teardown(test_base_pages_madvise_errors, page_size_teardown),
+		/* The real kernel. */
+		cmocka_unit_test_teardown(test_real_base_pages, page_size_teardown),
 	};
 
 	return cmocka_run_group_tests(tests, NULL, NULL);

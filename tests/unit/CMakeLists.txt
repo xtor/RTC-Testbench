@@ -24,14 +24,21 @@ target_link_libraries(ring_buffer_test ${CMOCKA_LIBRARIES} Threads::Threads)
 
 add_test(NAME ring_buffer_test COMMAND ring_buffer_test)
 
+# Link options of the tests which use page_size_wrap.c.
+set(PAGE_SIZE_WRAP_OPTIONS
+  -Wl,--wrap=sysconf
+  -Wl,--wrap=mmap
+  -Wl,--wrap=munmap
+  -Wl,--wrap=madvise)
+
 add_executable(config_test
   config_test.c
   page_size_wrap.c
   ${CMAKE_SOURCE_DIR}/src/config.c
   ${CMAKE_SOURCE_DIR}/src/mem.c)
 
-# Lets the test simulate other page sizes and allocation failures (see page_size_wrap.h).
-target_link_options(config_test PRIVATE -Wl,--wrap=sysconf -Wl,--wrap=posix_memalign)
+# Lets the test simulate other page sizes and mapping failures (see page_size_wrap.h).
+target_link_options(config_test PRIVATE ${PAGE_SIZE_WRAP_OPTIONS})
 
 target_compile_options(config_test PRIVATE -Wall -Wextra -Wno-sign-compare -Wshadow -std=gnu99 -Wvla -Wmissing-prototypes)
 target_compile_definitions(config_test PRIVATE -D_GNU_SOURCE)
@@ -75,8 +82,8 @@ add_executable(mem_test
   page_size_wrap.c
   ${CMAKE_SOURCE_DIR}/src/mem.c)
 
-# Lets the test simulate other page sizes and allocation failures (see page_size_wrap.h).
-target_link_options(mem_test PRIVATE -Wl,--wrap=sysconf -Wl,--wrap=posix_memalign)
+# Lets the test simulate other page sizes and mapping failures (see page_size_wrap.h).
+target_link_options(mem_test PRIVATE ${PAGE_SIZE_WRAP_OPTIONS})
 
 target_compile_options(mem_test PRIVATE -Wall -Wextra -Wno-sign-compare -Wshadow -std=gnu99 -Wvla -Wmissing-prototypes)
 target_compile_definitions(mem_test PRIVATE -D_GNU_SOURCE)

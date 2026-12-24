@@ -5,11 +5,12 @@
  */
 
 #include <errno.h>
-#include <stdlib.h>
+#include <stdint.h>
 #include <string.h>
 #include <unistd.h>
 
 #include <linux/bpf.h>
+#include <sys/mman.h>
 
 #include "mem.h"
 
@@ -28,31 +29,49 @@ size_t mem_get_base_page_size(void)
 	return (size_t)sysconf(_SC_PAGE_SIZE);
 }
 
-int mem_region_alloc(struct mem_region *region, size_t size, size_t alignment)
+static int mem_errno(void)
 {
-	size_t page_size, alloc_size;
-	void *ptr;
+	return errno ? -errno : -ENOMEM;
+}
+
+int mem_region_alloc(struct mem_region *region, size_t size)
+{
+	const size_t page_size = mem_get_base_page_size();
+	size_t alloc_size;
+	unsigned char *ptr;
 	int ret;
 
 	/* Reject a missing output region or an empty request: nothing to allocate. */
 	if (!region || !size)
 		return -EINVAL;
 
-	/* Alignment must be a power of 2 and >= a page (regions are page-level), 0 is rejected. */
-	page_size = mem_get_base_page_size();
-	if (!mem_is_power_of_two(alignment) || alignment < page_size)
-		return -EINVAL;
-
-	/* Check that rounding size up to the alignment cannot wrap around size_t. */
-	if (size > SIZE_MAX - (alignment - 1))
+	/* Check that rounding size up to the page size cannot wrap around size_t. */
+	if (size > SIZE_MAX - (page_size - 1))
 		return -EOVERFLOW;
 
-	/* The region covers whole alignment units: they are what is pre-faulted below. */
-	alloc_size = MEM_ALIGN_UP(size, alignment);
-	/* posix_memalign() returns the error number, it does not set errno. */
-	ret = posix_memalign(&ptr, alignment, alloc_size);
-	if (ret)
-		return -ret;
+	/* The region covers whole pages: they are what is pre-faulted below. */
+	alloc_size = MEM_ALIGN_UP(size, page_size);
+
+	/*
+	 * MAP_ANONYMOUS: memory that no file backs, zero-filled by the kernel. MAP_PRIVATE: the
+	 * mapping is not shared with other processes, nor with a child after fork(). The mapping
+	 * is aligned to the page size.
+	 */
+	errno = 0;
+	ptr = mmap(NULL, alloc_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	/* Report why the allocation failed (errno if set), so the caller can print it. */
+	if (ptr == MAP_FAILED)
+		return mem_errno();
+
+	/*
+	 * Base pages must stay base pages, whatever the THP policy of the system is. A kernel
+	 * without THP support returns EINVAL: there are only base pages then.
+	 */
+	if (madvise(ptr, alloc_size, MADV_NOHUGEPAGE) && errno != EINVAL) {
+		ret = mem_errno();
+		munmap(ptr, alloc_size);
+		return ret;
+	}
 
 	/* Pre-fault every page before RT execution / mlockall(). */
 	memset(ptr, 0, alloc_size);
@@ -69,19 +88,19 @@ void mem_region_free(struct mem_region *region)
 	if (!region || !region->addr)
 		return;
 
-	free(region->addr);
+	munmap(region->addr, region->size);
 	memset(region, 0, sizeof(*region));
 }
 
 int mem_pool_create(struct mem_pool *pool, const struct mem_pool_config *cfg)
 {
 	size_t page_size, total_chunks, chunk_stride;
-	size_t data_offset, region_align, region_size;
+	size_t data_offset;
 	struct mem_region region;
 	int ret;
 
-	/* Reject missing arguments, a zero chunk size or no chunks at all: nothing to create. */
-	if (!pool || !cfg || !cfg->chunk_size || (!cfg->num_rx_chunks && !cfg->num_tx_chunks))
+	/* Reject missing arguments or no chunks at all: nothing to create. */
+	if (!pool || !cfg || (!cfg->num_rx_chunks && !cfg->num_tx_chunks))
 		return -EINVAL;
 
 	/* Chunk size: power of 2 up to a page, so chunks never cross a page boundary. */
@@ -91,9 +110,11 @@ int mem_pool_create(struct mem_pool *pool, const struct mem_pool_config *cfg)
 
 	/*
 	 * The alignment is required (0 is rejected) and must be a power of 2 not below the chunk
-	 * size: chunks must not overlap.
+	 * size: chunks must not overlap. The region is aligned to the base page size only, so the
+	 * alignment is not above that.
 	 */
-	if (!mem_is_power_of_two(cfg->chunk_alignment) || cfg->chunk_alignment < cfg->chunk_size)
+	if (!mem_is_power_of_two(cfg->chunk_alignment) || cfg->chunk_alignment < cfg->chunk_size ||
+	    cfg->chunk_alignment > page_size)
 		return -EINVAL;
 
 	/* Check that the total number of chunks cannot overflow size_t. */
@@ -120,13 +141,8 @@ int mem_pool_create(struct mem_pool *pool, const struct mem_pool_config *cfg)
 	if (total_chunks > SIZE_MAX / chunk_stride)
 		return -EOVERFLOW;
 
-	region_align = cfg->chunk_alignment > page_size ? cfg->chunk_alignment : page_size;
-	/* Check that rounding the region size up to its alignment cannot overflow size_t. */
-	if (total_chunks * chunk_stride > SIZE_MAX - (region_align - 1))
-		return -EOVERFLOW;
-	region_size = MEM_ALIGN_UP(total_chunks * chunk_stride, region_align);
-
-	ret = mem_region_alloc(&region, region_size, region_align);
+	/* The region size is rounded up to whole pages, an overflow of that is reported too. */
+	ret = mem_region_alloc(&region, total_chunks * chunk_stride);
 	/* Propagate the allocation failure and leave the pool untouched. */
 	if (ret)
 		return ret;
